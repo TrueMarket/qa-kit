@@ -1,4 +1,4 @@
-/* QA Kit admin page: copy buttons, audit filter and confirm buttons. */
+/* QA Kit admin page: copy buttons, table filters and confirm buttons. */
 (function () {
 	'use strict';
 
@@ -36,11 +36,15 @@
 		});
 	});
 
-	var toggle = document.getElementById('qa-kit-show-used');
-	var table = document.querySelector('.qa-kit-audit');
-	if (toggle && table) {
-		var apply = function () { table.classList.toggle('hide-used', !toggle.checked); };
+	// "Show ..." checkboxes that hide rows of a table until ticked.
+	function hideUntilChecked(toggleId, selector, className) {
+		var toggle = document.getElementById(toggleId);
+		var table = document.querySelector(selector);
+		if (!toggle || !table) return;
+		var apply = function () { table.classList.toggle(className, !toggle.checked); };
 		toggle.addEventListener('change', apply);
 		apply();
 	}
+	hideUntilChecked('qa-kit-show-used', '.qa-kit-audit', 'hide-used');
+	hideUntilChecked('qa-kit-ssp-show-all', '.qa-kit-ssp', 'hide-done');
 })();

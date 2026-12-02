@@ -44,7 +44,7 @@ class QA_Kit_Admin {
 			<h1>QA Kit</h1>
 			<p class="qa-kit-lead">
 				Front-end checks run from the <strong>QA Kit</strong> menu in the admin bar on any page of the site.
-				This page holds the prompt library for code-level QA with an AI agent, plus an ACF audit.
+				This page holds the prompt library for code-level QA with an AI agent, plus an ACF audit, a Flexible layout test page and a site structure check.
 				Environment: <code><?php echo esc_html( wp_get_environment_type() ); ?></code>.
 				Remove this plugin before launch.
 			</p>
@@ -102,8 +102,240 @@ class QA_Kit_Admin {
 				Options change one at a time from a baseline, so every choice appears at least once. Open the page and run the QA Kit checks to test them all at once.
 			</p>
 			<?php self::render_test_page(); ?>
+
+			<h2 id="site-structure">Site structure check</h2>
+			<p class="description">
+				Compares the Site Structure Proposal (SSP) with the pages, menus, post types, terms and page templates on this site, and lists anything that looks missed.
+				In Google Sheets, use <em>File &gt; Download &gt; Comma-separated values</em> on the SSP tab, or select all its cells and paste them below.
+			</p>
+			<?php self::render_site_structure(); ?>
 		</div>
 		<?php
+	}
+
+	private static function render_site_structure() {
+		$notice = QA_Kit_Site_Structure::pull_notice();
+		if ( $notice ) {
+			echo '<div class="notice notice-' . esc_attr( $notice['type'] ) . ' inline"><p>' . esc_html( $notice['message'] ) . '</p></div>';
+		}
+		$data = QA_Kit_Site_Structure::stored();
+		?>
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" enctype="multipart/form-data" class="qa-kit-ssp-upload">
+			<input type="hidden" name="action" value="<?php echo esc_attr( QA_Kit_Site_Structure::ACTION ); ?>">
+			<?php wp_nonce_field( QA_Kit_Site_Structure::ACTION ); ?>
+			<p><input type="file" name="qa_kit_ssp" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"></p>
+			<details>
+				<summary>Or paste the sheet's cells</summary>
+				<textarea name="qa_kit_ssp_text" rows="6" placeholder="In the sheet, select all cells (Ctrl+A or Cmd+A), copy, and paste here."></textarea>
+			</details>
+			<p class="qa-kit-actions">
+				<button type="submit" name="qa_kit_do" value="upload" class="button button-primary"><?php echo $data ? 'Upload a new version' : 'Upload and compare'; ?></button>
+				<?php if ( $data ) : ?>
+					<button type="submit" name="qa_kit_do" value="remove" class="button button-link-delete" data-confirm="Remove the Site Structure Proposal and its reviewed marks?">Remove SSP</button>
+				<?php endif; ?>
+			</p>
+		</form>
+		<?php
+		if ( ! $data ) {
+			return;
+		}
+
+		$report = QA_Kit_Site_Structure::run( $data );
+		$s      = $report['summary'];
+		?>
+		<p>
+			Comparing <strong><?php echo esc_html( $report['file'] ); ?></strong>,
+			uploaded <?php echo esc_html( wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $report['uploaded'] ) ); ?>
+			(<?php echo (int) count( $report['rows'] ); ?> rows). Rows marked as reviewed stay reviewed when you upload a new version.
+		</p>
+		<ul class="qa-kit-summary">
+			<li class="missing"><strong><?php echo (int) $s['missing']; ?></strong> missing</li>
+			<li class="unused"><strong><?php echo (int) $s['check']; ?></strong> to check</li>
+			<li class="mentioned"><strong><?php echo (int) $s['manual']; ?></strong> to verify by hand</li>
+			<li class="used"><strong><?php echo (int) $s['found']; ?></strong> found</li>
+			<li><strong><?php echo (int) $s['reviewed']; ?></strong> reviewed</li>
+			<li><strong><?php echo (int) $s['skipped']; ?></strong> out of scope</li>
+		</ul>
+		<?php foreach ( $report['notes'] as $note ) : ?>
+			<div class="notice notice-info inline"><p><?php echo esc_html( $note ); ?></p></div>
+		<?php endforeach; ?>
+
+		<?php if ( $report['editors'] ) : ?>
+			<h3>Page editors</h3>
+			<table class="widefat striped qa-kit-ssp-editors">
+				<thead><tr><th>Page editor</th><th>SSP rows</th><th>On the site</th></tr></thead>
+				<tbody>
+				<?php foreach ( $report['editors'] as $editor ) : ?>
+					<tr>
+						<td><?php echo esc_html( $editor['editor'] ); ?></td>
+						<td><?php echo (int) $editor['rows']; ?></td>
+						<td>
+							<?php if ( null !== $editor['ok'] ) : ?>
+								<span class="qa-kit-pill <?php echo $editor['ok'] ? 'found' : 'check'; ?>"><?php echo $editor['ok'] ? 'OK' : 'Check'; ?></span>
+							<?php endif; ?>
+							<?php echo esc_html( $editor['text'] ); ?>
+						</td>
+					</tr>
+				<?php endforeach; ?>
+				</tbody>
+			</table>
+		<?php endif; ?>
+
+		<h3>Check it in the code</h3>
+		<p class="description">
+			This check reads the database and the home page. To confirm what it flagged, and to check each page's sections, features and templates against the theme code,
+			open the project in your IDE, paste this prompt into Claude Code (or another AI agent) and let it work through the code.
+			It holds the review instructions, where the theme lives, and every finding below.
+		</p>
+		<p><button type="button" class="button button-primary" data-copy="#qa-kit-ssp-prompt">Copy prompt for AI agent</button></p>
+		<textarea hidden id="qa-kit-ssp-prompt"><?php echo esc_textarea( QA_Kit_Site_Structure::prompt( $report ) ); ?></textarea>
+
+		<h3>SSP rows</h3>
+		<p>
+			<label><input type="checkbox" id="qa-kit-ssp-show-all"> Show found, reviewed and out-of-scope rows</label>
+		</p>
+
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+			<input type="hidden" name="action" value="<?php echo esc_attr( QA_Kit_Site_Structure::ACTION ); ?>">
+			<input type="hidden" name="qa_kit_do" value="review">
+			<?php wp_nonce_field( QA_Kit_Site_Structure::ACTION ); ?>
+			<table class="widefat qa-kit-ssp">
+				<thead><tr><th class="qa-kit-ssp-review" title="Reviewed: hide this row from the list of things to fix">Reviewed</th><th>Status</th><th>SSP row</th><th>On the site</th><th>Notes</th></tr></thead>
+				<tbody>
+				<?php
+				$section = '';
+				foreach ( $report['rows'] as $row ) {
+					if ( 'duplicate' === $row['status'] ) {
+						continue;
+					}
+					if ( $row['item']['section'] !== $section ) {
+						$section = $row['item']['section'];
+						echo '<tr class="qa-kit-ssp-section"><th colspan="5">' . esc_html( QA_Kit_Site_Structure::SECTION_LABELS[ $section ] ) . '</th></tr>';
+					}
+					self::render_site_structure_row( $row );
+				}
+				?>
+				</tbody>
+			</table>
+			<p><button type="submit" class="button">Save reviewed rows</button></p>
+		</form>
+
+		<?php if ( $report['unlisted'] ) : ?>
+			<details class="qa-kit-ssp-unlisted">
+				<summary><?php echo esc_html( sprintf( '%d published pages are not in the SSP', count( $report['unlisted'] ) ) ); ?></summary>
+				<ul>
+					<?php foreach ( $report['unlisted'] as $page ) : ?>
+						<li>
+							<?php self::render_link( $page['label'], $page['edit'] ); ?>
+							<?php if ( $page['view'] ) : ?>
+								&middot; <a href="<?php echo esc_url( $page['view'] ); ?>">View</a>
+							<?php endif; ?>
+						</li>
+					<?php endforeach; ?>
+				</ul>
+			</details>
+			<?php
+		endif;
+	}
+
+	private static function render_site_structure_row( $row ) {
+		$item   = $row['item'];
+		$status = $row['status'];
+		$match  = $row['match'];
+		$review = in_array( $status, array( 'missing', 'check', 'manual', 'reviewed' ), true );
+		$labels = QA_Kit_Site_Structure::STATUSES;
+		?>
+		<tr class="status-<?php echo esc_attr( $status ); ?>">
+			<td class="qa-kit-ssp-review">
+				<?php if ( $review ) : ?>
+					<input type="hidden" name="qa_kit_shown[]" value="<?php echo esc_attr( $row['key'] ); ?>">
+					<input type="checkbox" name="qa_kit_reviewed[]" value="<?php echo esc_attr( $row['key'] ); ?>" aria-label="<?php echo esc_attr( 'Reviewed: ' . $item['name'] ); ?>" <?php checked( 'reviewed', $status ); ?>>
+				<?php endif; ?>
+			</td>
+			<td>
+				<?php if ( isset( $labels[ $status ] ) ) : ?>
+					<span class="qa-kit-pill <?php echo esc_attr( $status ); ?>"><?php echo esc_html( $labels[ $status ] ); ?></span>
+				<?php endif; ?>
+			</td>
+			<td class="qa-kit-ssp-name" style="padding-left: <?php echo (int) ( 10 + 16 * $item['level'] ); ?>px">
+				<strong><?php echo esc_html( $item['name'] ); ?></strong>
+				<?php if ( $item['extra'] ) : ?>
+					<span class="description"><?php echo esc_html( $item['extra'] ); ?></span>
+				<?php endif; ?>
+				<?php if ( count( $item['path'] ) > 1 ) : ?>
+					<br><span class="description"><?php echo esc_html( implode( ' > ', array_slice( $item['path'], 0, -1 ) ) ); ?></span>
+				<?php endif; ?>
+				<?php if ( $row['also'] ) : ?>
+					<br><span class="description"><?php echo esc_html( 'Also in the SSP as ' . implode( '; ', $row['also'] ) ); ?></span>
+				<?php endif; ?>
+				<?php
+				$meta = array();
+				if ( $item['editor'] ) {
+					$meta[] = 'Page editor: ' . $item['editor'];
+				}
+				if ( $item['status'] ) {
+					$meta[] = 'SSP status: ' . $item['status'];
+				}
+				if ( $meta ) {
+					echo '<br><span class="description">' . esc_html( implode( ' · ', $meta ) ) . '</span>';
+				}
+				if ( preg_match( '#^https?://\S+$#', $item['links'] ) ) {
+					echo '<br><a href="' . esc_url( $item['links'] ) . '" target="_blank" rel="noopener">Content or mockup</a>';
+				}
+				?>
+			</td>
+			<td>
+				<?php if ( $match ) : ?>
+					<?php self::render_link( $match['label'], $match['edit'] ); ?>
+					<?php if ( $match['view'] ) : ?>
+						&middot; <a href="<?php echo esc_url( $match['view'] ); ?>">View</a>
+					<?php endif; ?>
+					<?php if ( $match['detail'] ) : ?>
+						<br><span class="description"><?php echo esc_html( $match['detail'] ); ?></span>
+					<?php endif; ?>
+					<?php if ( ! empty( $match['via'] ) ) : ?>
+						<br><span class="description"><?php echo esc_html( sprintf( 'Found through the menu item "%s"', $match['via'] ) ); ?></span>
+					<?php endif; ?>
+				<?php endif; ?>
+				<?php if ( $row['menus'] ) : ?>
+					<ul class="qa-kit-ssp-menus">
+						<?php foreach ( $row['menus'] as $path ) : ?>
+							<li><?php echo esc_html( $path ); ?></li>
+						<?php endforeach; ?>
+					</ul>
+				<?php endif; ?>
+			</td>
+			<td>
+				<?php if ( 'reviewed' === $status ) : ?>
+					<p><?php echo esc_html( sprintf( 'Marked as reviewed. It was: %s.', strtolower( $labels[ $row['was'] ] ) ) ); ?></p>
+				<?php endif; ?>
+				<?php if ( $row['issues'] ) : ?>
+					<ul class="qa-kit-notes">
+						<?php foreach ( $row['issues'] as $issue ) : ?>
+							<li><?php echo esc_html( $issue ); ?></li>
+						<?php endforeach; ?>
+					</ul>
+				<?php endif; ?>
+				<?php if ( $row['sections'] ) : ?>
+					<p class="description"><?php echo esc_html( 'Sections: ' . implode( ' · ', wp_list_pluck( $row['sections'], 'title' ) ) ); ?></p>
+				<?php endif; ?>
+				<?php if ( '' !== $item['notes'] ) : ?>
+					<details>
+						<summary>SSP notes</summary>
+						<div class="qa-kit-ssp-notes"><?php echo esc_html( $item['notes'] ); ?></div>
+					</details>
+				<?php endif; ?>
+			</td>
+		</tr>
+		<?php
+	}
+
+	private static function render_link( $label, $url ) {
+		if ( $url ) {
+			echo '<a href="' . esc_url( $url ) . '">' . esc_html( $label ) . '</a>';
+		} else {
+			echo esc_html( $label );
+		}
 	}
 
 	private static function render_test_page() {

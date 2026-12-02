@@ -1,7 +1,7 @@
 === QA Kit ===
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 0.1.6
+Stable tag: 0.1.7
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,6 +12,13 @@ Developer QA tools for local and staging sites: front-end checks, ACF inspector,
 QA Kit adds developer QA tools to local and staging sites and stays inert on production. See https://github.com/TrueMarket/qa-kit for details.
 
 == Changelog ==
+
+= 0.1.7 =
+* Added a Site structure check to Tools > QA Kit. It reads the Site Structure Proposal (SSP), uploaded as a CSV or pasted from Google Sheets, and compares each row with the site's pages, posts, menus, post types, terms and page templates, plus the links in the home page's header and footer.
+* Each row is marked missing, to check, to verify by hand, found or out of scope. The check flags draft pages, pages on the wrong template, empty pages, duplicate names, pages missing from the navigation or outside their drop-down, and links that go to "#". Rows the SSP marks as future or phase 2 count as out of scope.
+* Added a table that matches each page editor in the SSP to a page template, the front page or the posts page, suggesting theme files when nothing matches, and a list of published pages that are not in the SSP.
+* Added Reviewed checkboxes to set rows aside once they are dealt with. The marks carry over when a new version of the SSP is uploaded.
+* Added a Copy prompt for AI agent button that copies a site structure review prompt with every finding, so an AI agent can confirm them in the theme code and check each page's sections. The prompt is also in the prompt library.
 
 = 0.1.6 =
 * Added a Flexible layout test page to Tools > QA Kit. It builds a private page on the theme's Flexible layout template with a section for every block, block option and section option, read from the template's ACF field group. Options change one at a time from a baseline, and extra sections cover all blocks combined, empty fields and long content.
