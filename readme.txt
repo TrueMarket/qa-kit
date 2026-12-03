@@ -1,7 +1,7 @@
 === QA Kit ===
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 0.2.0
+Stable tag: 0.2.1
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,6 +12,11 @@ Developer QA tools for local and staging sites: front-end checks, ACF inspector,
 QA Kit adds developer QA tools to local and staging sites and stays inert on production. See https://github.com/TrueMarket/qa-kit for details.
 
 == Changelog ==
+
+= 0.2.1 =
+* Fixed the bookmarklet doing nothing when the browser had an older copy of QA Kit cached. Drag it to your bookmarks bar again from Tools > QA Kit.
+* Changed the alt text checks to skip SVG images, which are usually decorative.
+* Changed the SEO tab to warn only about a missing og:image. The other missing Open Graph tags now share one info line, since link previews fall back to the page title and description.
 
 = 0.2.0 =
 * Added a QA Kit bookmarklet that audits non-WordPress sites. Drag it to your bookmarks bar from Tools > QA Kit.

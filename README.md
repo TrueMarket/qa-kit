@@ -23,7 +23,7 @@ The bookmarklet runs the front-end checks on any site, WordPress or not, without
 To install it, drag the button at the bottom of Tools > QA Kit to your bookmarks bar. Or add a bookmark by hand with this as its URL:
 
 ```
-javascript:(function(){if(window.qaKit){qaKit.toggle();return}var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/TrueMarket/qa-kit/assets/js/toolbar.js?d='+Math.floor(Date.now()/864e5);s.onerror=function(){alert('QA Kit could not load on this page. The site probably blocks scripts from other domains.')};document.body.appendChild(s)})()
+javascript:(function(){if(window.qaKit){qaKit.toggle();return}var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/TrueMarket/qa-kit/assets/js/toolbar.js?h='+Math.floor(Date.now()/36e5);s.onload=function(){window.qaKit||alert('QA Kit loaded but did not start. Try again in an hour, or check the browser console for errors.')};s.onerror=function(){alert('QA Kit could not load on this page. The site probably blocks scripts from other domains.')};document.body.appendChild(s)})()
 ```
 
 Click the bookmark to open the panel and click it again to hide it. The checks and *Copy full report for AI* work as they do in WordPress. The report tells the AI it has the page URL but not the code, and names the platform that built the site when QA Kit can tell.
@@ -35,7 +35,7 @@ What's different from the plugin:
 - Some sites block scripts from other domains (a Content Security Policy). On those an alert says QA Kit could not load.
 - The breakpoint check can't load sites that refuse to be shown in a frame.
 
-The bookmarklet loads `assets/js/toolbar.js` from the latest release tag through [jsDelivr](https://www.jsdelivr.com), so it updates itself, within a day of each release. In a script that drives a browser (Playwright, for example), load the same file, then call `await qaKit.runAll()` and `qaKit.report()` to get the markdown report.
+The bookmarklet loads `assets/js/toolbar.js` from the latest release tag through [jsDelivr](https://www.jsdelivr.com), so it updates itself, within an hour of each release. In a script that drives a browser (Playwright, for example), load the same file, then call `await qaKit.runAll()` and `qaKit.report()` to get the markdown report.
 
 ## Releasing a new version
 

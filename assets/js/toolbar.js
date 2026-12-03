@@ -48,7 +48,7 @@
 	/* ------------------------------------------------------------------ */
 
 	// Page data in place of what the plugin prints. The stylesheet and axe load from beside
-	// this script, with its query string (the bookmarklet's daily cache buster).
+	// this script, with its query string (the bookmarklet's hourly cache buster).
 	function webData(script) {
 		var src = new URL(script && script.src ? script.src : CDN_SCRIPT);
 		function asset(path) {
@@ -266,6 +266,22 @@
 	/* Checks                                                              */
 	/* ------------------------------------------------------------------ */
 
+	// The element an axe result points at, when it is in this document.
+	function axeElement(node) {
+		var target = typeof node.target[0] === 'string' ? node.target[0] : '';
+		try { return target ? document.querySelector(target) : null; } catch (e) { return null; }
+	}
+
+	// SVG images are usually icons and decorative shapes, so they are not flagged for missing
+	// alt text. An SVG that is the only content of a link or button still fails axe's link-name
+	// or button-name rule. Lazy-loading scripts often put an SVG placeholder in src and the real
+	// image in data-src, so that is checked first.
+	function isSvgImage(img) {
+		if (!img || img.tagName !== 'IMG') return false;
+		var src = img.getAttribute('data-src') || img.getAttribute('data-lazy-src') || img.currentSrc || img.getAttribute('src') || '';
+		return /^data:image\/svg\+xml/i.test(src) || /\.svg([?#]|$)/i.test(src);
+	}
+
 	function checkA11y() {
 		var ready = window.axe ? Promise.resolve() : loadScript(D.axeUrl);
 		return ready.then(function () {
@@ -275,12 +291,16 @@
 			);
 		}).then(function (res) {
 			var items = [];
+			// SVG images are not flagged for missing alt text (see isSvgImage).
+			res.violations.forEach(function (v) {
+				if (v.id === 'image-alt') v.nodes = v.nodes.filter(function (n) { return !isSvgImage(axeElement(n)); });
+			});
+			res.violations = res.violations.filter(function (v) { return v.nodes.length; });
 			res.violations.forEach(function (v) {
 				var level = v.impact === 'critical' || v.impact === 'serious' ? 'error' : 'warn';
 				v.nodes.slice(0, 5).forEach(function (n, idx) {
 					var target = typeof n.target[0] === 'string' ? n.target[0] : '';
-					var el = null;
-					try { el = target ? document.querySelector(target) : null; } catch (e) { /* bad selector */ }
+					var el = axeElement(n);
 					items.push(item(
 						level,
 						v.help + ' (' + v.id + ', ' + v.impact + ')',
@@ -428,10 +448,20 @@
 		if (!document.querySelector('meta[name="viewport"]')) items.push(item('error', 'Missing viewport meta tag'));
 		if (!document.querySelector('link[rel~="icon"]')) items.push(item('warn', 'No favicon link'));
 
+		// Open Graph only shapes the preview when a link is shared, not rankings. A missing
+		// og:image is the one that shows (no picture); the rest fall back to the page's own
+		// title, meta description and URL, so they're listed together as info.
+		var ogMissing = [];
 		['og:title', 'og:description', 'og:image', 'og:url', 'og:type'].forEach(function (p) {
 			var v = meta(p);
-			items.push(item(v ? 'pass' : 'warn', p + (v ? ': ' + v.slice(0, 90) : ' missing')));
+			if (v) items.push(item('pass', p + ': ' + v.slice(0, 90)));
+			else if (p === 'og:image') items.push(item('warn', 'og:image missing, so shared links show no preview image'));
+			else ogMissing.push(p);
 		});
+		if (ogMissing.length) {
+			var ogList = ogMissing.length > 1 ? ogMissing.slice(0, -1).join(', ') + ' or ' + ogMissing[ogMissing.length - 1] : ogMissing[0];
+			items.push(item('info', 'No ' + ogList + '. Share previews fall back to the page title, meta description and URL.'));
+		}
 		if (!meta('twitter:card')) items.push(item('info', 'No twitter:card meta (falls back to Open Graph)'));
 
 		var ld = qsa('script[type="application/ld+json"]');
@@ -453,11 +483,15 @@
 			}
 		});
 
+		// SVG images are not counted (see isSvgImage).
 		var imgs = qsa('img');
-		var noAlt = imgs.filter(function (i) { return !i.hasAttribute('alt'); });
-		var emptyAlt = imgs.filter(function (i) { return i.getAttribute('alt') === ''; });
-		if (noAlt.length) items.push(item('error', noAlt.length + ' of ' + imgs.length + ' image(s) missing an alt attribute', '', noAlt[0]));
+		var raster = imgs.filter(function (i) { return !isSvgImage(i); });
+		var noAlt = raster.filter(function (i) { return !i.hasAttribute('alt'); });
+		var emptyAlt = raster.filter(function (i) { return i.getAttribute('alt') === ''; });
+		var svgNoAlt = imgs.filter(function (i) { return isSvgImage(i) && !i.hasAttribute('alt'); });
+		if (noAlt.length) items.push(item('error', noAlt.length + ' of ' + raster.length + ' image(s) missing an alt attribute', '', noAlt[0]));
 		if (emptyAlt.length) items.push(item('info', emptyAlt.length + ' image(s) with alt="" (fine only if decorative)', '', emptyAlt[0]));
+		if (svgNoAlt.length) items.push(item('info', svgNoAlt.length + ' SVG image(s) without alt, not flagged as SVGs are usually decorative', '', svgNoAlt[0]));
 
 		var generic = /^(click here|here|read more|learn more|more|link|this)$/i;
 		qsa('a[href]').filter(function (a) {

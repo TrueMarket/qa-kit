@@ -11,11 +11,13 @@ class QA_Kit_Admin {
 
 	/**
 	 * Bookmark that opens the QA Kit panel on any site. It loads the toolbar from the
-	 * latest GitHub release through jsDelivr. The day number in the query string makes
-	 * browsers fetch it again each day instead of keeping it for a week. Keep the copy
-	 * in README.md the same.
+	 * latest GitHub release through jsDelivr. The hour number in the query string makes
+	 * browsers fetch it again each hour instead of keeping it for a week, so a release
+	 * reaches everyone within the hour. It alerts when the script is blocked, and when it
+	 * loads but does not start (an error, or an old copy that only runs in WordPress).
+	 * Keep the copy in README.md the same.
 	 */
-	const BOOKMARKLET = "javascript:(function(){if(window.qaKit){qaKit.toggle();return}var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/TrueMarket/qa-kit/assets/js/toolbar.js?d='+Math.floor(Date.now()/864e5);s.onerror=function(){alert('QA Kit could not load on this page. The site probably blocks scripts from other domains.')};document.body.appendChild(s)})()";
+	const BOOKMARKLET = "javascript:(function(){if(window.qaKit){qaKit.toggle();return}var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/TrueMarket/qa-kit/assets/js/toolbar.js?h='+Math.floor(Date.now()/36e5);s.onload=function(){window.qaKit||alert('QA Kit loaded but did not start. Try again in an hour, or check the browser console for errors.')};s.onerror=function(){alert('QA Kit could not load on this page. The site probably blocks scripts from other domains.')};document.body.appendChild(s)})()";
 
 	public static function init() {
 		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
