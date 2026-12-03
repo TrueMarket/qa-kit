@@ -16,6 +16,27 @@ Staging sites need `define( 'WP_ENVIRONMENT_TYPE', 'staging' );` in `wp-config.p
 
 Updates appear on the Plugins screen like any other plugin.
 
+## Checking other sites
+
+The bookmarklet runs the front-end checks on any site, WordPress or not, without installing anything on it. Use it on live sites, on sites built with Webflow, Shopify or Squarespace, or on a prospect's site.
+
+To install it, drag the button at the bottom of Tools > QA Kit to your bookmarks bar. Or add a bookmark by hand with this as its URL:
+
+```
+javascript:(function(){if(window.qaKit){qaKit.toggle();return}var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/TrueMarket/qa-kit/assets/js/toolbar.js?d='+Math.floor(Date.now()/864e5);s.onerror=function(){alert('QA Kit could not load on this page. The site probably blocks scripts from other domains.')};document.body.appendChild(s)})()
+```
+
+Click the bookmark to open the panel and click it again to hide it. The checks and *Copy full report for AI* work as they do in WordPress. The report tells the AI it has the page URL but not the code, and names the platform that built the site when QA Kit can tell.
+
+What's different from the plugin:
+
+- There's no ACF check, and no PHP notices or theme files.
+- JS errors are only caught from the moment the panel opens. Failed requests (4xx and 5xx) are read from the browser's performance timeline, which Chrome and Edge fill in for requests to the same site.
+- Some sites block scripts from other domains (a Content Security Policy). On those an alert says QA Kit could not load.
+- The breakpoint check can't load sites that refuse to be shown in a frame.
+
+The bookmarklet loads `assets/js/toolbar.js` from the latest release tag through [jsDelivr](https://www.jsdelivr.com), so it updates itself, within a day of each release. In a script that drives a browser (Playwright, for example), load the same file, then call `await qaKit.runAll()` and `qaKit.report()` to get the markdown report.
+
 ## Releasing a new version
 
 Paste this into Claude Code from the plugin folder:
@@ -35,7 +56,9 @@ Release a new version of this plugin.
 6. Build the zip: `git archive --format=zip --prefix=qa-kit/ -o qa-kit.zip vX.Y.Z`
 7. Run `gh release create` for vX.Y.Z, titled vX.Y.Z, with the changelog bullets
    as notes and qa-kit.zip attached. Keep the name qa-kit.zip so the install link works.
-8. Delete the local zip and give me the release URL.
+8. Purge jsDelivr's cache so the bookmarklet loads the new release:
+   `for f in assets/js/toolbar.js assets/css/toolbar.css assets/vendor/axe.min.js; do curl -s "https://purge.jsdelivr.net/gh/TrueMarket/qa-kit/$f"; done`
+9. Delete the local zip and give me the release URL.
 ```
 
 For a minor or major release, add "minor bump" or "major bump" to the end of the prompt. This needs the GitHub CLI (`gh`), logged in to an account that can write to the repo.

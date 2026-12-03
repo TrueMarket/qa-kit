@@ -231,3 +231,6 @@ code {
 @media (max-width: 600px) {
 	.panel { top: 46px; }
 }
+
+/* Opened by the bookmarklet: no admin bar to sit under. */
+.panel.web { top: 0; }

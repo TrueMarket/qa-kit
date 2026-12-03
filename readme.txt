@@ -1,7 +1,7 @@
 === QA Kit ===
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 0.1.7
+Stable tag: 0.2.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,6 +12,9 @@ Developer QA tools for local and staging sites: front-end checks, ACF inspector,
 QA Kit adds developer QA tools to local and staging sites and stays inert on production. See https://github.com/TrueMarket/qa-kit for details.
 
 == Changelog ==
+
+= 0.2.0 =
+* Added a QA Kit bookmarklet that audits non-WordPress sites. Drag it to your bookmarks bar from Tools > QA Kit.
 
 = 0.1.7 =
 * Added a Site structure check to Tools > QA Kit. It reads the Site Structure Proposal (SSP), uploaded as a CSV or pasted from Google Sheets, and compares each row with the site's pages, posts, menus, post types, terms and page templates, plus the links in the home page's header and footer.

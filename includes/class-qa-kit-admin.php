@@ -9,6 +9,14 @@ class QA_Kit_Admin {
 
 	const SLUG = 'qa-kit';
 
+	/**
+	 * Bookmark that opens the QA Kit panel on any site. It loads the toolbar from the
+	 * latest GitHub release through jsDelivr. The day number in the query string makes
+	 * browsers fetch it again each day instead of keeping it for a week. Keep the copy
+	 * in README.md the same.
+	 */
+	const BOOKMARKLET = "javascript:(function(){if(window.qaKit){qaKit.toggle();return}var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/TrueMarket/qa-kit/assets/js/toolbar.js?d='+Math.floor(Date.now()/864e5);s.onerror=function(){alert('QA Kit could not load on this page. The site probably blocks scripts from other domains.')};document.body.appendChild(s)})()";
+
 	public static function init() {
 		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
 		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'assets' ) );
@@ -43,7 +51,7 @@ class QA_Kit_Admin {
 		<div class="wrap qa-kit">
 			<h1>QA Kit</h1>
 			<p class="qa-kit-lead">
-				Front-end checks run from the <strong>QA Kit</strong> menu in the admin bar on any page of the site.
+				Front-end checks run from the <strong>QA Kit</strong> menu in the admin bar on any page of the site, and on other sites with the <a href="#bookmarklet">bookmarklet</a>.
 				This page holds the prompt library for code-level QA with an AI agent, plus an ACF audit, a Flexible layout test page and a site structure check.
 				Environment: <code><?php echo esc_html( wp_get_environment_type() ); ?></code>.
 				Remove this plugin before launch.
@@ -109,6 +117,17 @@ class QA_Kit_Admin {
 				In Google Sheets, use <em>File &gt; Download &gt; Comma-separated values</em> on the SSP tab, or select all its cells and paste them below.
 			</p>
 			<?php self::render_site_structure(); ?>
+
+			<h2 id="bookmarklet">Bookmarklet for other sites</h2>
+			<p class="description">
+				Runs the front-end checks on any site, WordPress or not, without installing anything on it: live sites, sites built with Webflow, Shopify or Squarespace, or a prospect's site.
+				Drag the button to your bookmarks bar, open the site, and click the bookmark. Click it again to hide the panel.
+			</p>
+			<p><a class="button qa-kit-bookmarklet" href="<?php echo esc_attr( self::BOOKMARKLET ); ?>">QA Kit</a></p>
+			<p class="description">
+				It has no ACF check, and it only catches JS errors from the moment it opens. It always loads the latest GitHub release, so there is nothing to update.
+				Some sites block scripts from other domains, and it does not load on those.
+			</p>
 		</div>
 		<?php
 	}

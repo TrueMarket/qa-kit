@@ -36,6 +36,16 @@
 		});
 	});
 
+	// The bookmarklet button is for dragging to the bookmarks bar. Clicking it here would open QA Kit on this admin page.
+	document.addEventListener('click', function (e) {
+		var link = e.target.closest('.qa-kit-bookmarklet');
+		if (!link) return;
+		e.preventDefault();
+		var label = link.textContent;
+		link.textContent = 'Drag me to your bookmarks bar';
+		setTimeout(function () { link.textContent = label; }, 1800);
+	});
+
 	// "Show ..." checkboxes that hide rows of a table until ticked.
 	function hideUntilChecked(toggleId, selector, className) {
 		var toggle = document.getElementById(toggleId);

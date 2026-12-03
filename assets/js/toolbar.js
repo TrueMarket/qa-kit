@@ -4,12 +4,22 @@
  * Every check returns { items: [{ level, text, detail, el, selector, indent }] }.
  * Levels: error, warn, info, pass. The panel and the AI report both render from that shape,
  * after sortItems() puts the items in that order.
+ *
+ * On a WordPress site the plugin prints window.qaKitData before this script. Without it,
+ * the bookmarklet loaded QA Kit on a site of any kind (see the README): the checks that
+ * need WordPress are left out, and the panel opens straight away.
  */
 (function () {
 	'use strict';
 
-	var D = window.qaKitData;
-	if (!D) return;
+	// A second bookmarklet click, or the bookmarklet on a site that already runs QA Kit.
+	if (window.qaKit) return;
+
+	// Where the bookmarklet loads QA Kit from: the latest GitHub release, through jsDelivr.
+	var CDN_SCRIPT = 'https://cdn.jsdelivr.net/gh/TrueMarket/qa-kit/assets/js/toolbar.js';
+
+	var WP = !!window.qaKitData;
+	var D = window.qaKitData || webData(document.currentScript);
 
 	var IGNORE = '#qa-kit-host, #qa-kit-highlight, #wpadminbar, #qa-kit-capture';
 	var results = {};
@@ -31,6 +41,77 @@
 		errors: { label: 'Errors', run: checkErrors },
 		breakpoints: { label: 'Breakpoints', run: checkBreakpoints }
 	};
+	if (!WP) delete CHECKS.acf;
+
+	/* ------------------------------------------------------------------ */
+	/* Sites without the plugin                                            */
+	/* ------------------------------------------------------------------ */
+
+	// Page data in place of what the plugin prints. The stylesheet and axe load from beside
+	// this script, with its query string (the bookmarklet's daily cache buster).
+	function webData(script) {
+		var src = new URL(script && script.src ? script.src : CDN_SCRIPT);
+		function asset(path) {
+			var u = new URL(path, src);
+			u.search = src.search;
+			return u.toString();
+		}
+		return {
+			version: '',
+			cssUrl: asset('../css/toolbar.css'),
+			axeUrl: asset('../vendor/axe.min.js'),
+			promptsUrl: '',
+			env: '',
+			breakpoints: [375, 768, 1024, 1440],
+			page: { object: document.title.trim() || location.pathname, template: '', files: [], theme: '' },
+			acf: null,
+			phpErrors: []
+		};
+	}
+
+	// The plugin catches errors from the start of the page. The bookmarklet can only
+	// catch them from now on, so failed requests come from the performance timeline.
+	function captureErrors() {
+		var errors = window.__qaKitErrors = window.__qaKitErrors || [];
+		function push(o) { if (errors.length < 100) errors.push(o); }
+		window.addEventListener('error', function (ev) {
+			if (ev.target && ev.target !== window) return;
+			if (/^ResizeObserver loop/.test(ev.message || '')) return;
+			push({ type: 'js', message: ev.message, source: (ev.filename || '') + ':' + (ev.lineno || 0) });
+		}, true);
+		window.addEventListener('unhandledrejection', function (ev) {
+			push({ type: 'promise', message: String(ev.reason && ev.reason.message || ev.reason) });
+		});
+		var consoleError = console.error;
+		console.error = function () {
+			try { push({ type: 'console', message: Array.prototype.map.call(arguments, String).join(' ') }); } catch (e) { /* ignore */ }
+			return consoleError.apply(console, arguments);
+		};
+	}
+
+	// Requests that came back 4xx or 5xx. Browsers only give the status for same-origin
+	// requests and those the server allows with CORS, and not every browser gives it.
+	function failedRequests() {
+		return performance.getEntriesByType('resource').filter(function (r) {
+			return r.responseStatus >= 400;
+		});
+	}
+
+	// Best guess at what built the page, for the summary and the AI report.
+	function platform() {
+		var generators = qsa('meta[name="generator"]').map(function (m) { return (m.getAttribute('content') || '').trim(); }).filter(Boolean);
+		if (generators.length) return generators.join(', ');
+		if (window.Shopify) return 'Shopify';
+		if (window.Static && window.Static.SQUARESPACE_CONTEXT) return 'Squarespace';
+		if (window.__NEXT_DATA__ || window.__next_f) return 'Next.js';
+		if (window.__NUXT__) return 'Nuxt';
+		return '';
+	}
+
+	// Hint text: the WordPress fix, or the general one for any other site.
+	function hint(wp, web) {
+		return WP ? wp : web;
+	}
 
 	/* ------------------------------------------------------------------ */
 	/* Helpers                                                             */
@@ -176,7 +257,8 @@
 	function frameUrl() {
 		var u = new URL(location.href);
 		u.hash = '';
-		u.searchParams.set('qa-kit-frame', '1');
+		// Tells the plugin to leave out the admin bar and toolbar. The bookmarklet never runs in a frame.
+		if (WP) u.searchParams.set('qa-kit-frame', '1');
 		return u.toString();
 	}
 
@@ -282,7 +364,7 @@
 		});
 		if (stacked.length) items.push(item('warn', stacked.length + ' stacked <br> tags used for spacing', '', stacked[0].parentElement));
 		var emptyP = qsa('p').filter(function (p) { return !p.textContent.trim() && !p.querySelector('img, iframe, video, svg, input'); });
-		if (emptyP.length) items.push(item('warn', emptyP.length + ' empty <p> elements (often stray wpautop or editor output)', '', emptyP[0]));
+		if (emptyP.length) items.push(item('warn', emptyP.length + ' empty <p> elements (often stray ' + hint('wpautop or editor', 'editor') + ' output)', '', emptyP[0]));
 		qsa('table').forEach(function (t) {
 			if (!t.querySelector('th')) items.push(item('warn', 'Table without <th> headers (layout table or missing headers?)', '', t));
 		});
@@ -334,9 +416,10 @@
 
 		var robots = meta('robots') || '';
 		if (/noindex/i.test(robots)) {
-			items.push(item(D.env === 'production' ? 'error' : 'info', 'Robots meta: ' + robots, 'Expected on staging. Must be removed on production.'));
+			if (WP) items.push(item(D.env === 'production' ? 'error' : 'info', 'Robots meta: ' + robots, 'Expected on staging. Must be removed on production.'));
+			else items.push(item('warn', 'Robots meta: ' + robots, 'Search engines will not index this page. Expected on a staging site, wrong on the live one.'));
 		}
-		if (!D.blogPublic) items.push(item('info', 'Search engine visibility is set to discourage indexing', 'Turn this off at launch (Settings > Reading).'));
+		if (WP && !D.blogPublic) items.push(item('info', 'Search engine visibility is set to discourage indexing', 'Turn this off at launch (Settings > Reading).'));
 
 		var h1 = qsa('h1').filter(visible).length;
 		if (h1 !== 1) items.push(item(h1 ? 'warn' : 'error', h1 + ' visible H1 elements (expected 1)'));
@@ -432,7 +515,7 @@
 				items.push(item('warn', 'No width/height attributes: ' + name, 'Causes layout shift while loading.', img));
 			}
 			if (!img.srcset && img.naturalWidth > 800) {
-				items.push(item('info', 'No srcset: ' + name, 'Use wp_get_attachment_image() so WordPress outputs responsive sizes.', img));
+				items.push(item('info', 'No srcset: ' + name, hint('Use wp_get_attachment_image() so WordPress outputs responsive sizes.', 'Add srcset and sizes so smaller screens download a smaller file.'), img));
 			}
 			if (img.loading === 'lazy' && top < window.innerHeight && rect.width > 0) {
 				items.push(item('warn', 'Lazy-loaded above the fold: ' + name, 'Delays LCP. Remove loading="lazy" or set fetchpriority="high" on the hero image.', img));
@@ -472,7 +555,7 @@
 			var nav = performance.getEntriesByType('navigation')[0];
 			if (nav) {
 				var ttfb = Math.round(nav.responseStart);
-				items.push(item(ttfb > 800 ? 'warn' : 'pass', 'Server response (TTFB): ' + ttfb + ' ms', ttfb > 800 ? 'Slow PHP or no page cache. Check queries with Query Monitor.' : ''));
+				items.push(item(ttfb > 800 ? 'warn' : 'pass', 'Server response (TTFB): ' + ttfb + ' ms', ttfb > 800 ? hint('Slow PHP or no page cache. Check queries with Query Monitor.', 'Slow server or no page cache.') : ''));
 				items.push(item('info', 'DOMContentLoaded ' + Math.round(nav.domContentLoadedEventEnd) + ' ms, load ' + Math.round(nav.loadEventEnd) + ' ms'));
 			}
 
@@ -505,17 +588,17 @@
 				} catch (e) { /* ignore */ }
 			});
 			items.push(item('info', resources.length + ' requests, ' + kb(total) + ' total', Object.keys(byType).map(function (t) { return t + ' ' + kb(byType[t]); }).join(', ')));
-			if ((byType.script || 0) > 500 * 1024) items.push(item('warn', 'JavaScript weighs ' + kb(byType.script), 'Check for plugins loading scripts on every page.'));
+			if ((byType.script || 0) > 500 * 1024) items.push(item('warn', 'JavaScript weighs ' + kb(byType.script), hint('Check for plugins loading scripts on every page.', 'Check for scripts loaded on every page that only some pages need.')));
 			var third = Object.keys(hosts);
 			if (third.length) items.push(item('info', third.length + ' third-party hosts', third.join(', ')));
 
 			qsa('head script[src]:not([async]):not([defer]):not([type="module"]):not([data-qa-kit])').forEach(function (s) {
-				items.push(item('warn', 'Render-blocking script in <head>: ' + s.src.split('/').pop().split('?')[0], 'Load with defer, or enqueue in the footer with wp_enqueue_script( ..., true ).'));
+				items.push(item('warn', 'Render-blocking script in <head>: ' + s.src.split('/').pop().split('?')[0], hint('Load with defer, or enqueue in the footer with wp_enqueue_script( ..., true ).', 'Load it with defer or async, or move it to the end of <body>.')));
 			});
 
 			var nodes = document.getElementsByTagName('*').length;
 			items.push(item(nodes > 1500 ? 'warn' : 'pass', 'DOM size: ' + nodes + ' elements (aim for under 1500)'));
-			items.push(item('info', 'Local timings are not representative. Run PageSpeed Insights against staging for real numbers.'));
+			items.push(item('info', hint('Local timings are not representative. Run PageSpeed Insights against staging for real numbers.', 'Timings depend on your connection and browser cache. Run PageSpeed Insights for comparable numbers.')));
 			return { items: items };
 		});
 	}
@@ -529,7 +612,13 @@
 			var label = { js: 'JS error', promise: 'Unhandled promise rejection', console: 'console.error', resource: 'Failed request' }[e.type] || e.type;
 			items.push(item('error', label + ': ' + e.message, e.source || ''));
 		});
-		if (!items.length) items.push(item('pass', 'No PHP notices, JS errors or failed requests captured'));
+		if (!WP) {
+			failedRequests().forEach(function (r) {
+				items.push(item('error', 'Failed request (HTTP ' + r.responseStatus + '): ' + r.name.split('/').pop().split('?')[0], r.name));
+			});
+		}
+		if (!items.length) items.push(item('pass', WP ? 'No PHP notices, JS errors or failed requests captured' : 'No JS errors or failed requests captured'));
+		if (!WP) items.push(item('info', 'JS errors thrown before QA Kit opened are not captured. Reload with the browser console open to see them.'));
 		return { items: items };
 	}
 
@@ -624,9 +713,9 @@
 		document.body.appendChild(host);
 		root = host.attachShadow({ mode: 'open' });
 		root.innerHTML =
-			'<style>.panel:not(.open){display:none}</style>' +
+			'<style>.panel:not(.open){display:none}.panel:not(.styled){visibility:hidden}</style>' +
 			'<link rel="stylesheet" href="' + esc(D.cssUrl) + '">' +
-			'<aside class="panel" role="dialog" aria-label="QA Kit">' +
+			'<aside class="panel' + (WP ? '' : ' web') + '" role="dialog" aria-label="QA Kit">' +
 			'<div class="resize" role="separator" aria-orientation="vertical" aria-label="Resize QA Kit panel" aria-valuemin="' + MIN_WIDTH + '" tabindex="0" title="Drag to resize. Double-click to reset."></div>' +
 			'<div class="hd"><strong>QA Kit</strong><span class="ver">' + esc(D.version) + '</span>' +
 			'<button class="run-all" type="button">Run all</button>' +
@@ -634,9 +723,14 @@
 			'<nav class="tabs"></nav>' +
 			'<div class="body" tabindex="-1"></div>' +
 			'<div class="ft"><button class="report" type="button">Copy full report for AI</button>' +
-			'<a href="' + esc(D.promptsUrl) + '">Prompt library</a></div>' +
+			(D.promptsUrl ? '<a href="' + esc(D.promptsUrl) + '">Prompt library</a>' : '') + '</div>' +
 			'</aside>';
 		panel = root.querySelector('.panel');
+		// Hidden until its stylesheet loads, so it does not flash unstyled. Shown unstyled if that fails.
+		var css = root.querySelector('link');
+		var styled = function () { panel.classList.add('styled'); };
+		css.addEventListener('load', styled);
+		css.addEventListener('error', styled);
 		body = root.querySelector('.body');
 		tabsEl = root.querySelector('.tabs');
 		root.querySelector('.close').addEventListener('click', close);
@@ -817,8 +911,11 @@
 	function renderSummary() {
 		var html = '<div class="tab-head"><h2>Summary</h2></div>' +
 			'<dl class="ctx"><dt>Page</dt><dd>' + esc(D.page.object) + '</dd>' +
-			'<dt>Template</dt><dd><code>' + esc(D.page.template || 'unknown') + '</code></dd>' +
-			'<dt>Environment</dt><dd>' + esc(D.env) + '</dd></dl>';
+			(WP
+				? '<dt>Template</dt><dd><code>' + esc(D.page.template || 'unknown') + '</code></dd>' +
+					'<dt>Environment</dt><dd>' + esc(D.env) + '</dd>'
+				: '<dt>Built with</dt><dd>' + esc(platform() || 'unknown') + '</dd>') +
+			'</dl>';
 		var ran = Object.keys(CHECKS).filter(function (id) { return results[id]; });
 		if (!ran.length) {
 			html += '<p class="muted">Pick a tab to run one check, or run them all.</p><button type="button" class="primary run-all-inline">Run all checks</button>';
@@ -833,7 +930,7 @@
 			});
 			html += '</tbody></table>';
 		}
-		html += '<h3>Theme files rendered</h3><ul class="files">' + D.page.files.map(function (f) { return '<li><code>' + esc(f) + '</code></li>'; }).join('') + '</ul>';
+		if (WP) html += '<h3>Theme files rendered</h3><ul class="files">' + D.page.files.map(function (f) { return '<li><code>' + esc(f) + '</code></li>'; }).join('') + '</ul>';
 		body.innerHTML = html;
 	}
 
@@ -934,13 +1031,19 @@
 		lines.push('');
 		lines.push('- URL: ' + location.href);
 		lines.push('- Page: ' + D.page.object);
-		lines.push('- Template: `' + (D.page.template || 'unknown') + '`');
-		lines.push('- Theme: ' + D.page.theme);
-		lines.push('- Environment: ' + D.env);
+		if (WP) {
+			lines.push('- Template: `' + (D.page.template || 'unknown') + '`');
+			lines.push('- Theme: ' + D.page.theme);
+			lines.push('- Environment: ' + D.env);
+		} else {
+			lines.push('- Built with: ' + (platform() || 'unknown'));
+		}
 		lines.push('- Viewport when tested: ' + innerWidth + 'x' + innerHeight + ' @' + (devicePixelRatio || 1) + 'x');
-		lines.push('');
-		lines.push('## Theme files that rendered this page');
-		D.page.files.forEach(function (f) { lines.push('- `' + f + '`'); });
+		if (WP) {
+			lines.push('');
+			lines.push('## Theme files that rendered this page');
+			D.page.files.forEach(function (f) { lines.push('- `' + f + '`'); });
+		}
 
 		ids.forEach(function (id) {
 			var r = results[id];
@@ -970,12 +1073,21 @@
 		lines.push('');
 		lines.push('---');
 		lines.push('');
-		lines.push(scoped
-			? 'You are reviewing the ' + scoped + ' findings from an automated QA run on the WordPress page above. Other checks are not included. The theme files that rendered the page are listed.'
-			: 'You are reviewing automated QA findings for the WordPress page above. The theme files that rendered it are listed.');
-		lines.push('');
-		lines.push('1. For each error and warning, find the likely cause in those files (or name the plugin responsible) and give a specific fix with the file and code change.');
-		lines.push('2. Mark anything that is expected on a ' + D.env + ' site, or is a false positive, and say why.');
+		if (WP) {
+			lines.push(scoped
+				? 'You are reviewing the ' + scoped + ' findings from an automated QA run on the WordPress page above. Other checks are not included. The theme files that rendered the page are listed.'
+				: 'You are reviewing automated QA findings for the WordPress page above. The theme files that rendered it are listed.');
+			lines.push('');
+			lines.push('1. For each error and warning, find the likely cause in those files (or name the plugin responsible) and give a specific fix with the file and code change.');
+			lines.push('2. Mark anything that is expected on a ' + D.env + ' site, or is a false positive, and say why.');
+		} else {
+			lines.push(scoped
+				? 'You are reviewing the ' + scoped + ' findings from an automated QA run on the web page above. Other checks are not included. You have the page URL, not its source code.'
+				: 'You are reviewing automated QA findings for the web page above. You have the page URL, not its source code.');
+			lines.push('');
+			lines.push('1. For each error and warning, give the likely cause and a specific fix: the HTML, CSS or JavaScript change, or where to change it in the platform that built the site (Webflow, Shopify, Squarespace...).');
+			lines.push('2. Mark anything that is a false positive, or expected on a staging site, and say why.');
+		}
 		lines.push('3. List the fixes in priority order: errors first, then warnings that affect users most.');
 		lines.push('4. Note anything these automated checks cannot catch that is worth testing by hand on this page.');
 		return lines.join('\n');
@@ -1007,8 +1119,12 @@
 	}
 
 	/* ------------------------------------------------------------------ */
-	/* Admin bar wiring                                                    */
+	/* Admin bar wiring and start-up                                       */
 	/* ------------------------------------------------------------------ */
+
+	function toggle() {
+		return panel && panel.classList.contains('open') ? close() : open();
+	}
 
 	document.addEventListener('click', function (e) {
 		var a = e.target.closest && e.target.closest('#wp-admin-bar-qa-kit > a, #wp-admin-bar-qa-kit .ab-submenu a');
@@ -1017,7 +1133,7 @@
 		if (href.indexOf('#qa-kit') !== 0) return;
 		e.preventDefault();
 		var id = href.replace('#qa-kit', '').replace(/^-/, '');
-		if (!id) return panel && panel.classList.contains('open') ? close() : open();
+		if (!id) return toggle();
 		if (id === 'all') return runAll();
 		if (id === 'report') { open('summary'); return copyFullReport(); }
 		if (id === 'breakpoints') { open('breakpoints'); return; }
@@ -1027,4 +1143,17 @@
 	document.addEventListener('keydown', function (e) {
 		if (e.key === 'Escape' && panel && panel.classList.contains('open')) close();
 	});
+
+	// The bookmarklet calls toggle() on a second click. A script driving a browser can run
+	// every check with runAll() and read the markdown report with report().
+	window.qaKit = {
+		toggle: toggle,
+		runAll: runAll,
+		report: function () { return buildReport(Object.keys(CHECKS)); }
+	};
+
+	if (!WP) {
+		captureErrors();
+		open();
+	}
 })();
