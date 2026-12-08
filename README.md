@@ -20,11 +20,32 @@ Updates appear on the Plugins screen like any other plugin.
 
 The bookmarklet runs the front-end checks on any site, WordPress or not, without installing anything on it. Use it on live sites, on sites built with Webflow, Shopify or Squarespace, or on a prospect's site.
 
-To install it, drag the button at the bottom of Tools > QA Kit to your bookmarks bar. Or add a bookmark by hand with this as its URL:
+To install it, drag the button at the bottom of Tools > QA Kit to your bookmarks bar. If the bar is hidden, press Ctrl+Shift+B (Cmd+Shift+B on a Mac) to show it. Safari calls it the Favorites bar.
+
+Or add the bookmark by hand, with this code as its URL. Copy the whole line, including `javascript:` at the start:
 
 ```
 javascript:(function(){if(window.qaKit){qaKit.toggle();return}var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/gh/TrueMarket/qa-kit/assets/js/toolbar.js?h='+Math.floor(Date.now()/36e5);s.onload=function(){window.qaKit||alert('QA Kit loaded but did not start. Try again in an hour, or check the browser console for errors.')};s.onerror=function(){alert('QA Kit could not load on this page. The site probably blocks scripts from other domains.')};document.body.appendChild(s)})()
 ```
+
+**Chrome**
+
+1. Right-click the bookmarks bar and choose *Add page…*.
+2. Name it QA Kit, paste the code into the URL field, and click *Save*.
+
+**Firefox**
+
+1. Right-click the bookmarks toolbar and choose *Add Bookmark…* (*New Bookmark…* in older versions).
+2. Name it QA Kit, paste the code into the URL field, and click *Save*.
+
+**Safari**
+
+Safari can't make a bookmark from a blank form, so bookmark any page and then change its address.
+
+1. Open any page and choose Bookmarks > Add Bookmark (Cmd+D).
+2. Under *Add this page to*, choose *Favorites*. Name it QA Kit and click *Add*.
+3. Choose Bookmarks > Edit Bookmarks (Option+Cmd+B), Control-click the QA Kit bookmark, and choose *Edit Address*.
+4. Replace the address with the code and press Return.
 
 Click the bookmark to open the panel and click it again to hide it. The checks and *Copy full report for AI* work as they do in WordPress. The report tells the AI it has the page URL but not the code, and names the platform that built the site when QA Kit can tell.
 

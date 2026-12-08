@@ -1,7 +1,7 @@
 === QA Kit ===
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 0.2.1
+Stable tag: 0.2.2
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,6 +12,11 @@ Developer QA tools for local and staging sites: front-end checks, ACF inspector,
 QA Kit adds developer QA tools to local and staging sites and stays inert on production. See https://github.com/TrueMarket/qa-kit for details.
 
 == Changelog ==
+
+= 0.2.2 =
+* Changed the Copy for AI and Copy full report for AI reports to ask the AI to split its fixes into two lists: the ones it can make itself, and a checklist of the rest for the developer, ending with what to test by hand. The AI then offers to make its fixes and waits for the developer to say yes before editing any files.
+* Changed the prompts in the prompt library, including the Site structure check's Copy prompt for AI agent, to end the same way. The Not checked list is now the end of the developer's checklist.
+* Added step-by-step bookmarklet install instructions for Chrome, Firefox and Safari to the README.
 
 = 0.2.1 =
 * Fixed the bookmarklet doing nothing when the browser had an older copy of QA Kit cached. Drag it to your bookmarks bar again from Tools > QA Kit.

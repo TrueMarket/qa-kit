@@ -1112,18 +1112,24 @@
 				? 'You are reviewing the ' + scoped + ' findings from an automated QA run on the WordPress page above. Other checks are not included. The theme files that rendered the page are listed.'
 				: 'You are reviewing automated QA findings for the WordPress page above. The theme files that rendered it are listed.');
 			lines.push('');
-			lines.push('1. For each error and warning, find the likely cause in those files (or name the plugin responsible) and give a specific fix with the file and code change.');
-			lines.push('2. Mark anything that is expected on a ' + D.env + ' site, or is a false positive, and say why.');
+			lines.push('1. For each error and warning, find the likely cause in those files (or name the plugin responsible) and give a specific fix: the file and code change, or the admin screen and setting to change.');
+			lines.push('2. Mark anything that is expected on a ' + D.env + ' site, or is a false positive, and say why. These need no action.');
 		} else {
 			lines.push(scoped
 				? 'You are reviewing the ' + scoped + ' findings from an automated QA run on the web page above. Other checks are not included. You have the page URL, not its source code.'
 				: 'You are reviewing automated QA findings for the web page above. You have the page URL, not its source code.');
 			lines.push('');
 			lines.push('1. For each error and warning, give the likely cause and a specific fix: the HTML, CSS or JavaScript change, or where to change it in the platform that built the site (Webflow, Shopify, Squarespace...).');
-			lines.push('2. Mark anything that is a false positive, or expected on a staging site, and say why.');
+			lines.push('2. Mark anything that is a false positive, or expected on a staging site, and say why. These need no action.');
 		}
-		lines.push('3. List the fixes in priority order: errors first, then warnings that affect users most.');
-		lines.push('4. Note anything these automated checks cannot catch that is worth testing by hand on this page.');
+		lines.push('3. Sort the fixes into two lists, each in priority order: errors first, then warnings that affect users most.');
+		lines.push(WP
+			? '   - **I can fix:** the fixes you can make yourself with the files and tools you have, one line each.'
+			: '   - **I can fix:** the fixes you can make yourself, if you do have the site\'s code or access to the platform that built it, one line each.');
+		lines.push('   - **For you to do:** a checklist of everything else, one action per line, saying where to make it' +
+			(WP ? ' (often content, media or plugin settings in the WordPress admin)' : '') +
+			'. End it with anything these automated checks cannot catch that is worth testing by hand on this page.');
+		lines.push('4. Finish by offering to make the fixes in your list, so the developer can reply "yes" to all of them or name the ones they want. Do not edit any files before they answer. If you cannot make any of the fixes, leave out that list and the offer.');
 		return lines.join('\n');
 	}
 

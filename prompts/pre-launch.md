@@ -4,7 +4,7 @@ description: Everything to verify before and right after go-live.
 ---
 # Pre-launch review
 
-Review the project for launch readiness. Some items need the live site, so list those in **Not checked** with how to verify them.
+Review the project for launch readiness. Some items need the live site, so list those under **For you to do** with how to verify them.
 
 Check:
 
@@ -29,4 +29,9 @@ Return one markdown table, most severe first:
 - **Location:** `path/to/file.php:line`, relative to the theme or plugin root.
 - **Fix:** the specific change, with a short code snippet when it helps.
 
-After the table, add a short **Not checked** list for anything you could not verify from the code alone. Do not edit files unless asked. Propose changes instead.
+After the table, add two lists, most severe first. Leave out rows that need no change.
+
+- **I can fix:** the issues you can fix yourself with the files and tools you have, one line each.
+- **For you to do:** a checklist of everything else, one action per line, saying where to make it (often content or settings in the WordPress admin). End it with anything you could not verify from the code alone, and how to check it.
+
+Finish by offering to make the fixes in your list, so I can reply "yes" to all of them or name the ones I want. Do not edit any files before I answer. If you cannot make any of the fixes, leave out that list and the offer.
