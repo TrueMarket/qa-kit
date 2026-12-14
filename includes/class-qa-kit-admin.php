@@ -1,6 +1,8 @@
 <?php
 /**
- * Tools > QA Kit: prompt library and ACF audit.
+ * Tools > QA Kit: a tab each for the prompts, ACF audit, Flexible layout test page,
+ * site structure check and bookmarklet. Only the open tab does its work, so the site
+ * structure check does not slow down opening the page for a prompt.
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -8,6 +10,15 @@ defined( 'ABSPATH' ) || exit;
 class QA_Kit_Admin {
 
 	const SLUG = 'qa-kit';
+
+	/** Tabs: slug => label. The first is the default. */
+	const TABS = array(
+		'prompts'        => 'Prompts',
+		'acf-audit'      => 'ACF audit',
+		'test-page'      => 'Test page',
+		'site-structure' => 'Site structure',
+		'bookmarklet'    => 'Bookmarklet',
+	);
 
 	/**
 	 * Bookmark that opens the QA Kit panel on any site. It loads the toolbar from the
@@ -29,8 +40,18 @@ class QA_Kit_Admin {
 		add_management_page( 'QA Kit', 'QA Kit', qa_kit_capability(), self::SLUG, array( __CLASS__, 'render' ) );
 	}
 
+	/**
+	 * Tools > QA Kit, on a tab.
+	 *
+	 * @param string $tab A key of TABS, or empty for the first tab.
+	 */
+	public static function url( $tab = '' ) {
+		$url = admin_url( 'tools.php?page=' . self::SLUG );
+		return $tab ? add_query_arg( 'tab', $tab, $url ) : $url;
+	}
+
 	public static function action_links( $links ) {
-		array_unshift( $links, '<a href="' . esc_url( admin_url( 'tools.php?page=' . self::SLUG ) ) . '">Prompt library</a>' );
+		array_unshift( $links, '<a href="' . esc_url( self::url() ) . '">Tools</a>' );
 		return $links;
 	}
 
@@ -42,95 +63,165 @@ class QA_Kit_Admin {
 		wp_enqueue_script( 'qa-kit-admin', QA_KIT_URL . 'assets/js/admin.js', array(), QA_KIT_VERSION, true );
 	}
 
+	private static function current_tab() {
+		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification
+		return isset( self::TABS[ $tab ] ) ? $tab : array_keys( self::TABS )[0];
+	}
+
 	public static function render() {
 		if ( ! current_user_can( qa_kit_capability() ) ) {
 			return;
 		}
-		$prompts   = QA_Kit_Prompts::all();
-		$run_audit = isset( $_GET['qa_kit_audit'] ) && check_admin_referer( 'qa_kit_audit' ); // phpcs:ignore WordPress.Security.NonceVerification
-		$audit_url = wp_nonce_url( admin_url( 'tools.php?page=' . self::SLUG . '&qa_kit_audit=1#acf-audit' ), 'qa_kit_audit' );
+		$tab = self::current_tab();
 		?>
 		<div class="wrap qa-kit">
 			<h1>QA Kit</h1>
 			<p class="qa-kit-lead">
-				Front-end checks run from the <strong>QA Kit</strong> menu in the admin bar on any page of the site, and on other sites with the <a href="#bookmarklet">bookmarklet</a>.
-				This page holds the prompt library for code-level QA with an AI agent, plus an ACF audit, a Flexible layout test page and a site structure check.
+				Front-end checks run from the <strong>QA Kit</strong> menu in the admin bar on any page of this site, and on other sites with the <a href="<?php echo esc_url( self::url( 'bookmarklet' ) ); ?>">bookmarklet</a>.
 				Environment: <code><?php echo esc_html( wp_get_environment_type() ); ?></code>.
-				Remove this plugin before launch.
+				Delete this plugin before launch: deleting it also removes the test page, the SSP and everything else QA Kit saved.
 			</p>
-
-			<h2>How to use the prompts</h2>
-			<ol class="qa-kit-steps">
-				<li><strong>AI agent in the repo (best):</strong> open the project in your IDE and ask Claude code to: <code>Read wp-content/plugins/qa-kit/prompts/acf.md and run it</code>.</li>
-				<li><strong>Chat:</strong> click <em>Copy prompt</em>, paste into the chat, then attach or paste the template files it asks for.</li>
-				<li><strong>Page findings:</strong> on any front-end page, use <em>QA Kit &gt; Copy full report for AI</em> and paste that report alongside the code. To share one check only, open its tab in the QA Kit panel and click <em>Copy for AI</em>.</li>
-			</ol>
-
-			<h2>Prompt library</h2>
-			<p class="description">
-				Bundled prompts live in <code><?php echo esc_html( QA_Kit_Context::relative_path( QA_KIT_DIR . 'prompts' ) ); ?></code>.
-				Add project-specific prompts (or override a bundled one by file name) in a <code>qa-prompts</code> folder in the theme.
-			</p>
-			<div class="qa-kit-prompts">
-				<?php foreach ( $prompts as $prompt ) : ?>
-					<article class="qa-kit-card">
-						<h3><?php echo esc_html( $prompt['title'] ); ?></h3>
-						<?php if ( $prompt['description'] ) : ?>
-							<p><?php echo esc_html( $prompt['description'] ); ?></p>
-						<?php endif; ?>
-						<p class="qa-kit-meta"><code><?php echo esc_html( $prompt['slug'] ); ?>.md</code></p>
-						<div class="qa-kit-actions">
-							<button type="button" class="button button-primary" data-copy="#qa-kit-prompt-<?php echo esc_attr( $prompt['slug'] ); ?>">Copy prompt</button>
-						</div>
-						<details>
-							<summary>Preview</summary>
-							<textarea readonly rows="14" id="qa-kit-prompt-<?php echo esc_attr( $prompt['slug'] ); ?>"><?php echo esc_textarea( $prompt['body'] ); ?></textarea>
-						</details>
-					</article>
+			<nav class="nav-tab-wrapper wp-clearfix" aria-label="QA Kit tools">
+				<?php foreach ( self::TABS as $id => $label ) : ?>
+					<a href="<?php echo esc_url( self::url( $id ) ); ?>" class="nav-tab<?php echo $tab === $id ? ' nav-tab-active' : ''; ?>"<?php echo $tab === $id ? ' aria-current="page"' : ''; ?>><?php echo esc_html( $label ); ?></a>
 				<?php endforeach; ?>
-				<?php if ( ! $prompts ) : ?>
-					<p>No prompts found.</p>
-				<?php endif; ?>
-			</div>
-
-			<h2 id="acf-audit">ACF wiring audit</h2>
-			<p class="description">
-				Compares every registered ACF field with <code>get_field()</code>, <code>the_field()</code>, <code>have_rows()</code> and similar calls in the theme.
-				Add plugin folders with the <code>qa_kit_scan_paths</code> filter.
-			</p>
+			</nav>
 			<?php
-			if ( $run_audit ) {
-				self::render_audit( QA_Kit_ACF_Audit::run() );
-			} else {
-				echo '<p><a class="button button-primary" href="' . esc_url( $audit_url ) . '">Run ACF audit</a></p>';
+			switch ( $tab ) {
+				case 'acf-audit':
+					self::tab_acf_audit();
+					break;
+				case 'test-page':
+					self::tab_test_page();
+					break;
+				case 'site-structure':
+					self::tab_site_structure();
+					break;
+				case 'bookmarklet':
+					self::tab_bookmarklet();
+					break;
+				default:
+					self::tab_prompts();
 			}
 			?>
-
-			<h2 id="test-page">Flexible layout test page</h2>
-			<p class="description">
-				Builds a private page on the theme's Flexible layout template with a section for every block, block option and section option, read from the template's ACF field group.
-				Options change one at a time from a baseline, so every choice appears at least once. Open the page and run the QA Kit checks to test them all at once.
-			</p>
-			<?php self::render_test_page(); ?>
-
-			<h2 id="site-structure">Site structure check</h2>
-			<p class="description">
-				Compares the Site Structure Proposal (SSP) with the pages, menus, post types, terms and page templates on this site, and lists anything that looks missed.
-				In Google Sheets, use <em>File &gt; Download &gt; Comma-separated values</em> on the SSP tab, or select all its cells and paste them below.
-			</p>
-			<?php self::render_site_structure(); ?>
-
-			<h2 id="bookmarklet">Bookmarklet for other sites</h2>
-			<p class="description">
-				Runs the front-end checks on any site, WordPress or not, without installing anything on it: live sites, sites built with Webflow, Shopify or Squarespace, or a prospect's site.
-				Drag the button to your bookmarks bar, open the site, and click the bookmark. Click it again to hide the panel.
-			</p>
-			<p><a class="button qa-kit-bookmarklet" href="<?php echo esc_attr( self::BOOKMARKLET ); ?>">QA Kit</a></p>
-			<p class="description">
-				It has no ACF check, and it only catches JS errors from the moment it opens. It always loads the latest GitHub release, so there is nothing to update.
-				Some sites block scripts from other domains, and it does not load on those.
-			</p>
 		</div>
+		<?php
+	}
+
+	private static function tab_prompts() {
+		$prompts = QA_Kit_Prompts::all();
+		?>
+		<h2>Prompts for AI agents</h2>
+		<p class="description">
+			Open the project in your IDE, click <em>Copy command</em> and paste it into Claude Code (or another AI agent). The agent reads the prompt file and reviews the code.
+			To add the front-end findings for a page, open it, choose <em>QA Kit &gt; Copy full report for AI</em> and paste the report with the command.
+			For an AI chat that cannot see the code, click <em>View</em> and copy the prompt text instead.
+		</p>
+		<?php if ( $prompts ) : ?>
+			<table class="widefat qa-kit-prompts">
+				<thead><tr><th>Prompt</th><th>What it checks</th><th>File</th><th><span class="screen-reader-text">Actions</span></th></tr></thead>
+				<tbody>
+				<?php
+				foreach ( $prompts as $prompt ) :
+					$id = 'qa-kit-prompt-' . $prompt['slug'];
+					?>
+					<tr>
+						<td class="qa-kit-prompt-title"><strong><?php echo esc_html( $prompt['title'] ); ?></strong></td>
+						<td><?php echo esc_html( $prompt['description'] ); ?></td>
+						<td><code><?php echo esc_html( QA_Kit_Context::relative_path( $prompt['file'] ) ); ?></code></td>
+						<td class="qa-kit-prompt-actions">
+							<button type="button" class="button" data-copy-text="<?php echo esc_attr( self::prompt_command( $prompt['file'] ) ); ?>" aria-label="<?php echo esc_attr( 'Copy command: ' . $prompt['title'] ); ?>">Copy command</button>
+							<button type="button" class="button" data-toggle-row aria-controls="<?php echo esc_attr( $id ); ?>" aria-expanded="false" aria-label="<?php echo esc_attr( 'View prompt: ' . $prompt['title'] ); ?>">View</button>
+						</td>
+					</tr>
+					<tr id="<?php echo esc_attr( $id ); ?>" class="qa-kit-prompt-text" hidden>
+						<td colspan="4">
+							<textarea readonly rows="14" id="<?php echo esc_attr( $id . '-text' ); ?>" aria-label="<?php echo esc_attr( 'Prompt text: ' . $prompt['title'] ); ?>"><?php echo esc_textarea( $prompt['body'] ); ?></textarea>
+							<p>
+								<button type="button" class="button" data-copy="#<?php echo esc_attr( $id . '-text' ); ?>">Copy prompt text</button>
+								<span class="description">Paste it into the chat, then attach or paste the files it asks for.</span>
+							</p>
+						</td>
+					</tr>
+				<?php endforeach; ?>
+				</tbody>
+			</table>
+		<?php else : ?>
+			<p>No prompts found.</p>
+		<?php endif; ?>
+		<p class="description">
+			To add a prompt for this project, or replace a bundled one, put a markdown file in a <code>qa-prompts</code> folder in the theme. A file with the same name as a bundled prompt replaces it, and the table shows which file wins.
+		</p>
+		<?php
+	}
+
+	/**
+	 * What to paste into an AI agent to run a prompt file. The path from the WordPress
+	 * root works when the agent is open there. On a local site the full path is added,
+	 * for an agent open in just the theme or another folder.
+	 *
+	 * @param string $file Prompt file.
+	 */
+	private static function prompt_command( $file ) {
+		$command = sprintf( 'Read %s and run it. The path is from the WordPress root', QA_Kit_Context::relative_path( $file ) );
+		if ( 'local' === wp_get_environment_type() ) {
+			$command .= sprintf( '; the full path is %s', wp_normalize_path( $file ) );
+		}
+		return $command . '.';
+	}
+
+	private static function tab_acf_audit() {
+		// An expired link (a tab left open overnight) shows the Run button again instead of an error page.
+		$run_audit = isset( $_GET['qa_kit_audit'], $_GET['_wpnonce'] ) && wp_verify_nonce( sanitize_key( wp_unslash( $_GET['_wpnonce'] ) ), 'qa_kit_audit' );
+		$audit_url = wp_nonce_url( add_query_arg( 'qa_kit_audit', 1, self::url( 'acf-audit' ) ), 'qa_kit_audit' );
+		?>
+		<h2>ACF wiring audit</h2>
+		<p class="description">
+			Compares every registered ACF field with <code>get_field()</code>, <code>the_field()</code>, <code>have_rows()</code> and similar calls in the theme.
+			Add plugin folders with the <code>qa_kit_scan_paths</code> filter. With WP-CLI, run <code>wp qa-kit acf-audit</code>.
+		</p>
+		<?php
+		if ( $run_audit ) {
+			self::render_audit( QA_Kit_ACF_Audit::run(), $audit_url );
+		} else {
+			echo '<p><a class="button button-primary" href="' . esc_url( $audit_url ) . '">Run ACF audit</a></p>';
+		}
+	}
+
+	private static function tab_test_page() {
+		?>
+		<h2>Flexible layout test page</h2>
+		<p class="description">
+			Builds a private page on the theme's Flexible layout template with a section for every block, block option and section option, read from the template's ACF field group.
+			Options change one at a time from a baseline, so every choice appears at least once. Open the page and run the QA Kit checks to test them all at once.
+		</p>
+		<?php
+		self::render_test_page();
+	}
+
+	private static function tab_site_structure() {
+		?>
+		<h2>Site structure check</h2>
+		<p class="description">
+			Compares the Site Structure Proposal (SSP) with the pages, menus, post types, terms and page templates on this site, and lists anything that looks missed.
+			In Google Sheets, use <em>File &gt; Download &gt; Comma-separated values</em> on the SSP tab, or select all its cells and paste them below.
+		</p>
+		<?php
+		self::render_site_structure();
+	}
+
+	private static function tab_bookmarklet() {
+		?>
+		<h2>Bookmarklet for other sites</h2>
+		<p class="description">
+			Runs the front-end checks on any site, WordPress or not, without installing anything on it: live sites, sites built with Webflow, Shopify or Squarespace, or a prospect's site.
+			Drag the button to your bookmarks bar, open the site, and click the bookmark. Click it again to hide the panel.
+		</p>
+		<p><a class="button qa-kit-bookmarklet" href="<?php echo esc_attr( self::BOOKMARKLET ); ?>">QA Kit</a></p>
+		<p class="description">
+			It has no ACF check, and it only catches JS errors from the moment it opens. It always loads the latest GitHub release, so there is nothing to update.
+			Some sites block scripts from other domains, and it does not load on those.
+		</p>
 		<?php
 	}
 
@@ -144,10 +235,10 @@ class QA_Kit_Admin {
 		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" enctype="multipart/form-data" class="qa-kit-ssp-upload">
 			<input type="hidden" name="action" value="<?php echo esc_attr( QA_Kit_Site_Structure::ACTION ); ?>">
 			<?php wp_nonce_field( QA_Kit_Site_Structure::ACTION ); ?>
-			<p><input type="file" name="qa_kit_ssp" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"></p>
+			<p><label for="qa-kit-ssp-file">CSV file</label> <input type="file" id="qa-kit-ssp-file" name="qa_kit_ssp" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values"></p>
 			<details>
 				<summary>Or paste the sheet's cells</summary>
-				<textarea name="qa_kit_ssp_text" rows="6" placeholder="In the sheet, select all cells (Ctrl+A or Cmd+A), copy, and paste here."></textarea>
+				<textarea name="qa_kit_ssp_text" rows="6" aria-label="The SSP's cells, pasted from the sheet" placeholder="In the sheet, select all cells (Ctrl+A or Cmd+A), copy, and paste here."></textarea>
 			</details>
 			<p class="qa-kit-actions">
 				<button type="submit" name="qa_kit_do" value="upload" class="button button-primary"><?php echo $data ? 'Upload a new version' : 'Upload and compare'; ?></button>
@@ -161,14 +252,26 @@ class QA_Kit_Admin {
 			return;
 		}
 
-		$report = QA_Kit_Site_Structure::run( $data );
-		$s      = $report['summary'];
+		$report  = QA_Kit_Site_Structure::report( $data );
+		$s       = $report['summary'];
+		$format  = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
+		$elapsed = time() - $report['checked'];
 		?>
-		<p>
-			Comparing <strong><?php echo esc_html( $report['file'] ); ?></strong>,
-			uploaded <?php echo esc_html( wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $report['uploaded'] ) ); ?>
-			(<?php echo (int) count( $report['rows'] ); ?> rows). Rows marked as reviewed stay reviewed when you upload a new version.
-		</p>
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="qa-kit-ssp-checked">
+			<input type="hidden" name="action" value="<?php echo esc_attr( QA_Kit_Site_Structure::ACTION ); ?>">
+			<?php wp_nonce_field( QA_Kit_Site_Structure::ACTION ); ?>
+			<p>
+				Comparing <strong><?php echo esc_html( $report['file'] ); ?></strong>,
+				uploaded <?php echo esc_html( wp_date( $format, $report['uploaded'] ) ); ?>
+				(<?php echo (int) count( $report['rows'] ); ?> rows), with the site as it was
+				<time datetime="<?php echo esc_attr( gmdate( 'c', $report['checked'] ) ); ?>" title="<?php echo esc_attr( wp_date( $format, $report['checked'] ) ); ?>"><?php echo esc_html( $elapsed < MINUTE_IN_SECONDS ? 'a moment ago' : human_time_diff( $report['checked'] ) . ' ago' ); ?></time>.
+				<button type="submit" name="qa_kit_do" value="recheck" class="button button-small">Check again</button>
+			</p>
+			<p class="description">
+				The comparison is saved, and updates by itself when pages, menus, terms or the front page settings change. Check again after changing theme code or ACF options.
+				Rows marked as reviewed stay reviewed when you upload a new version.
+			</p>
+		</form>
 		<ul class="qa-kit-summary">
 			<li class="missing"><strong><?php echo (int) $s['missing']; ?></strong> missing</li>
 			<li class="unused"><strong><?php echo (int) $s['check']; ?></strong> to check</li>
@@ -404,7 +507,11 @@ class QA_Kit_Admin {
 		endif;
 	}
 
-	private static function render_audit( $result ) {
+	/**
+	 * @param array  $result    From QA_Kit_ACF_Audit::run().
+	 * @param string $audit_url Link that runs the audit again.
+	 */
+	private static function render_audit( $result, $audit_url ) {
 		if ( ! empty( $result['error'] ) ) {
 			echo '<div class="notice notice-warning inline"><p>' . esc_html( $result['error'] ) . '</p></div>';
 			return;
@@ -418,8 +525,9 @@ class QA_Kit_Admin {
 			<li class="used"><strong><?php echo (int) $s['used']; ?></strong> used</li>
 			<li><?php echo (int) $result['files']; ?> files scanned</li>
 		</ul>
-		<p>
+		<p class="qa-kit-actions">
 			<button type="button" class="button" data-copy="#qa-kit-audit-md">Copy audit as markdown</button>
+			<a class="button" href="<?php echo esc_url( $audit_url ); ?>">Run again</a>
 			<label class="qa-kit-toggle"><input type="checkbox" id="qa-kit-show-used"> Show used fields</label>
 		</p>
 		<textarea hidden id="qa-kit-audit-md"><?php echo esc_textarea( QA_Kit_ACF_Audit::to_markdown( $result ) ); ?></textarea>

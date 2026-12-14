@@ -185,18 +185,69 @@ class QA_Kit_ACF_Audit {
 	}
 
 	/**
-	 * Audit result as markdown, for pasting into an AI prompt.
+	 * Compares registered ACF fields with the ACF calls in the theme code.
+	 *
+	 * Lists fields called in code that do not exist (missing), fields defined but never
+	 * referenced (unused), and fields whose name only appears as a string (mentioned).
+	 * Used fields are left out unless --all is given, or their name has two types.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--format=<format>]
+	 * : Output format.
+	 * ---
+	 * default: table
+	 * options:
+	 *   - table
+	 *   - markdown
+	 *   - json
+	 *   - csv
+	 * ---
+	 *
+	 * [--all]
+	 * : Include the fields that are used.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     # What to fix, as a table.
+	 *     $ wp qa-kit acf-audit
+	 *
+	 *     # The same markdown as Copy audit as markdown in Tools > QA Kit, for an AI agent.
+	 *     $ wp qa-kit acf-audit --format=markdown
+	 *
+	 * @param array $args       Positional arguments (none).
+	 * @param array $assoc_args Options.
+	 */
+	public static function cli( $args, $assoc_args ) {
+		$result = self::run();
+		if ( ! empty( $result['error'] ) ) {
+			WP_CLI::error( $result['error'] );
+		}
+		$all    = ! empty( $assoc_args['all'] );
+		$format = isset( $assoc_args['format'] ) ? $assoc_args['format'] : 'table';
+		if ( 'markdown' === $format ) {
+			WP_CLI::line( self::to_markdown( $result, $all ) );
+			return;
+		}
+		$rows = array();
+		foreach ( $result['rows'] as $row ) {
+			if ( $all || 'used' !== $row['status'] || $row['flag'] ) {
+				$rows[] = $row;
+			}
+		}
+		WP_CLI\Utils\format_items( $format, $rows, array( 'status', 'field', 'type', 'group', 'note' ) );
+		if ( 'table' === $format ) {
+			WP_CLI::log( self::summary_line( $result ) );
+		}
+	}
+
+	/**
+	 * "2 missing, 5 unused, 1 mentioned only, 40 used (12 files scanned)".
 	 *
 	 * @param array $result Result of run().
 	 */
-	public static function to_markdown( $result ) {
-		if ( ! empty( $result['error'] ) ) {
-			return $result['error'];
-		}
-		$out   = array();
-		$out[] = '## ACF wiring audit';
-		$out[] = '';
-		$out[] = sprintf(
+	private static function summary_line( $result ) {
+		return sprintf(
 			'%d missing, %d unused, %d mentioned only, %d used (%d files scanned)',
 			$result['summary']['missing'],
 			$result['summary']['unused'],
@@ -204,11 +255,27 @@ class QA_Kit_ACF_Audit {
 			$result['summary']['used'],
 			$result['files']
 		);
+	}
+
+	/**
+	 * Audit result as markdown, for pasting into an AI prompt.
+	 *
+	 * @param array $result Result of run().
+	 * @param bool  $all    Include used fields.
+	 */
+	public static function to_markdown( $result, $all = false ) {
+		if ( ! empty( $result['error'] ) ) {
+			return $result['error'];
+		}
+		$out   = array();
+		$out[] = '## ACF wiring audit';
+		$out[] = '';
+		$out[] = self::summary_line( $result );
 		$out[] = '';
 		$out[] = '| Status | Field | Type | Group | Note |';
 		$out[] = '| --- | --- | --- | --- | --- |';
 		foreach ( $result['rows'] as $row ) {
-			if ( 'used' === $row['status'] && ! $row['flag'] ) {
+			if ( ! $all && 'used' === $row['status'] && ! $row['flag'] ) {
 				continue;
 			}
 			$out[] = '| ' . implode( ' | ', array_map( array( __CLASS__, 'md_cell' ), array( $row['status'], $row['field'], $row['type'], $row['group'], $row['note'] ) ) ) . ' |';

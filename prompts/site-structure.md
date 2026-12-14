@@ -6,7 +6,7 @@ description: Deep dive into what the Site structure check found, in the theme co
 
 Check that this site builds everything in its Site Structure Proposal (SSP), the planning sheet that lists every page, menu, post type and feature.
 
-QA Kit's site structure check has already compared the SSP with the database: pages and other posts, menus, post types, terms and page templates, plus the links in the home page's header and footer. Its report is at the end of this prompt. If it is missing, ask me to copy it with *Copy prompt for AI agent* in Tools > QA Kit > Site structure check.
+QA Kit's site structure check has already compared the SSP with the database: pages and other posts, menus, post types, terms and page templates, plus the links in the home page's header and footer. Its report is at the end of this prompt. If it is missing, ask me to copy it with *Copy prompt for AI agent* in Tools > QA Kit > Site structure.
 
 The report cannot read code or judge what a page shows. Your job is to go through its findings in the codebase. The report's **Site** section says where the theme is. If WP-CLI works in this project, use it to look at pages, menus and options (`wp post list --post_type=page`, `wp menu item list <menu>`, `wp option get <name>`). Otherwise rely on the code and the report.
 

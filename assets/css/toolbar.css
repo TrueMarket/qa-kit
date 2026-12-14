@@ -56,6 +56,8 @@
 	font: 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 	text-align: left;
 }
+/* Focus moves to the panel when it opens; its controls show their own focus rings. */
+.panel:focus { outline: none; }
 
 /* Drag handle on the left edge. The visible line sits over the panel border. */
 .resize {
@@ -163,6 +165,11 @@ h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: v
 .pass .lvl { background: var(--qa-pass-bg); color: var(--qa-pass); }
 .info .lvl { background: var(--qa-info-bg); color: var(--qa-info); }
 .t { word-break: break-word; }
+/* A finding with an element on the page: a button that reads as plain text. */
+.locate { display: block; width: 100%; padding: 0; border: 0; border-radius: 2px; background: none; text-align: left; }
+
+/* Text for screen readers only. */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .d { color: var(--qa-muted); font-size: 12px; word-break: break-word; }
 code {
 	display: inline-block;

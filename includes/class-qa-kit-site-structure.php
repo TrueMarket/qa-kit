@@ -22,6 +22,30 @@ class QA_Kit_Site_Structure {
 	const ACTION = 'qa_kit_site_structure';
 	const OPTION = 'qa_kit_site_structure';
 
+	/** The last comparison with the site, reused until the SSP or the site changes. */
+	const CACHE = 'qa_kit_site_structure_report';
+
+	/**
+	 * Changes to what the check reads, which make the saved comparison out of date: pages
+	 * and other posts, menus, terms, the theme and the front page settings. Theme code and
+	 * ACF options are not tracked, so the page has a Check again button.
+	 */
+	const CHANGES = array(
+		'save_post',
+		'deleted_post',
+		'trashed_post',
+		'untrashed_post',
+		'wp_update_nav_menu',
+		'wp_delete_nav_menu',
+		'created_term',
+		'edited_term',
+		'delete_term',
+		'switch_theme',
+		'update_option_show_on_front',
+		'update_option_page_on_front',
+		'update_option_page_for_posts',
+	);
+
 	/** Largest SSP accepted, in bytes. */
 	const MAX_BYTES = 2097152;
 
@@ -89,6 +113,18 @@ class QA_Kit_Site_Structure {
 
 	public static function init() {
 		add_action( 'admin_post_' . self::ACTION, array( __CLASS__, 'handle' ) );
+
+		// Menu locations are theme mods.
+		foreach ( array_merge( self::CHANGES, array( 'update_option_theme_mods_' . get_option( 'stylesheet' ) ) ) as $hook ) {
+			add_action( $hook, array( __CLASS__, 'forget' ) );
+		}
+	}
+
+	/**
+	 * Drop the saved comparison, so the next visit compares again.
+	 */
+	public static function forget() {
+		delete_option( self::CACHE );
 	}
 
 	/**
@@ -120,15 +156,24 @@ class QA_Kit_Site_Structure {
 		$do = isset( $_POST['qa_kit_do'] ) ? sanitize_key( wp_unslash( $_POST['qa_kit_do'] ) ) : '';
 		if ( 'remove' === $do ) {
 			delete_option( self::OPTION );
+			self::forget();
 			$notice = self::notice( 'success', 'Removed the Site Structure Proposal.' );
 		} elseif ( 'review' === $do ) {
 			$notice = self::save_reviewed();
+		} elseif ( 'recheck' === $do ) {
+			$data = self::stored();
+			if ( $data ) {
+				self::report( $data, true );
+				$notice = self::notice( 'success', 'Compared the SSP with the site again.' );
+			} else {
+				$notice = self::notice( 'error', 'Upload a Site Structure Proposal first.' );
+			}
 		} else {
 			$notice = self::upload();
 		}
 
 		set_transient( self::notice_key(), $notice, MINUTE_IN_SECONDS );
-		wp_safe_redirect( admin_url( 'tools.php?page=' . QA_Kit_Admin::SLUG ) . '#site-structure' );
+		wp_safe_redirect( QA_Kit_Admin::url( 'site-structure' ) );
 		exit;
 	}
 
@@ -456,26 +501,79 @@ class QA_Kit_Site_Structure {
 	/**
 	 * Compare the SSP with the site.
 	 *
-	 * @param array $data From stored().
-	 * @return array Rows, summary counts, page editors and pages that are not in the SSP.
+	 * Comparing reads every page, menu and term and loads the home page, which can take
+	 * seconds, so the comparison is saved. It is reused until the SSP or QA Kit changes,
+	 * something it reads changes (see CHANGES), or Check again is clicked. Reviewed marks
+	 * are applied on top, so saving them does not compare again.
+	 *
+	 * @param array $data    From stored().
+	 * @param bool  $refresh Compare again even if the saved comparison is current.
+	 * @return array Rows, summary counts, page editors, pages that are not in the SSP, and
+	 *               when the site was read ('checked').
 	 */
-	public static function run( $data ) {
-		$site     = self::site();
+	public static function report( $data, $refresh = false ) {
+		// This file's time too, so a change to how rows are compared shows without a new version.
+		$key   = md5( QA_KIT_VERSION . '|' . filemtime( __FILE__ ) . '|' . $data['uploaded'] . '|' . wp_json_encode( $data['items'] ) );
+		$saved = $refresh ? null : get_option( self::CACHE );
+		if ( ! is_array( $saved ) || ! isset( $saved['key'], $saved['checked'], $saved['report'] ) || $key !== $saved['key'] ) {
+			$saved = array(
+				'key'     => $key,
+				'checked' => time(),
+				'report'  => self::compare( $data['items'] ),
+			);
+			update_option( self::CACHE, $saved, false );
+		}
+		return self::with_reviewed( $saved['report'], $data ) + array( 'checked' => $saved['checked'] );
+	}
+
+	/**
+	 * Mark the rows the team has reviewed, and count the rows by status.
+	 *
+	 * @param array $report From compare().
+	 * @param array $data   From stored().
+	 */
+	private static function with_reviewed( $report, $data ) {
 		$reviewed = array_flip( $data['reviewed'] );
-		$rows     = array();
-		$by_key   = array();
-		$skipped  = array(); // Row key => reason, passed on to its children.
+		$summary  = array_fill_keys( array_keys( self::STATUSES ), 0 );
+		foreach ( $report['rows'] as &$row ) {
+			if ( isset( $reviewed[ $row['key'] ] ) && in_array( $row['status'], array( 'missing', 'check', 'manual' ), true ) ) {
+				$row['was']    = $row['status'];
+				$row['status'] = 'reviewed';
+			}
+			if ( isset( $summary[ $row['status'] ] ) ) {
+				$summary[ $row['status'] ]++;
+			}
+		}
+		unset( $row );
+		return array(
+			'file'     => $data['file'],
+			'uploaded' => $data['uploaded'],
+			'summary'  => $summary,
+		) + $report;
+	}
+
+	/**
+	 * Compare SSP rows with the site, without the reviewed marks.
+	 *
+	 * @param array[] $items From parse().
+	 * @return array Rows, notes, page editors and pages that are not in the SSP.
+	 */
+	private static function compare( $items ) {
+		$site    = self::site();
+		$rows    = array();
+		$by_key  = array();
+		$skipped = array(); // Row key => reason, passed on to its children.
 
 		// A name put out of scope in one place is out of scope everywhere ("Guides & Tutorials").
 		$out_names = array();
-		foreach ( $data['items'] as $item ) {
+		foreach ( $items as $item ) {
 			$reason = self::out_of_scope( $item );
 			if ( $reason ) {
 				$out_names[ self::norm( self::clean( $item['name'] ) ) ] = $reason;
 			}
 		}
 
-		foreach ( $data['items'] as $item ) {
+		foreach ( $items as $item ) {
 			$parent = isset( $by_key[ $item['parent'] ] ) ? $by_key[ $item['parent'] ] : null;
 			$row    = self::check( $item, $parent, $site );
 
@@ -494,9 +592,6 @@ class QA_Kit_Site_Structure {
 					$row['status'] = 'skipped';
 					$row['issues'] = array( $reason );
 				}
-			} elseif ( isset( $reviewed[ $item['key'] ] ) && in_array( $row['status'], array( 'missing', 'check', 'manual' ), true ) ) {
-				$row['was']    = $row['status'];
-				$row['status'] = 'reviewed';
 			}
 
 			$rows[]                 = $row;
@@ -504,12 +599,8 @@ class QA_Kit_Site_Structure {
 		}
 
 		$rows    = self::merge_duplicates( $rows );
-		$summary = array_fill_keys( array_keys( self::STATUSES ), 0 );
 		$matched = array();
 		foreach ( $rows as $row ) {
-			if ( isset( $summary[ $row['status'] ] ) ) {
-				$summary[ $row['status'] ]++;
-			}
 			if ( $row['match'] && ! empty( $row['match']['post_id'] ) ) {
 				$matched[ $row['match']['post_id'] ] = true;
 			}
@@ -535,11 +626,8 @@ class QA_Kit_Site_Structure {
 		}
 
 		return array(
-			'file'     => $data['file'],
-			'uploaded' => $data['uploaded'],
 			'notes'    => $notes,
 			'rows'     => $rows,
-			'summary'  => $summary,
 			'editors'  => self::editors( $rows, $site ),
 			'unlisted' => $unlisted,
 		);
@@ -789,6 +877,8 @@ class QA_Kit_Site_Structure {
 				'kind'   => 'Page template',
 				'label'  => sprintf( 'Page template "%s"', $target['label'] ),
 				'detail' => $target['file'],
+				'edit'   => '',
+				'view'   => '',
 			);
 			return $row;
 		}
@@ -1480,15 +1570,18 @@ class QA_Kit_Site_Structure {
 		if ( ! class_exists( 'DOMDocument' ) ) {
 			return new WP_Error( 'qa_kit_no_dom', 'the PHP DOM extension is missing' );
 		}
-		$headers = array( 'Cache-Control' => 'no-cache' );
-		if ( isset( $_SERVER['PHP_AUTH_USER'], $_SERVER['PHP_AUTH_PW'] ) ) {
+		// The login cookies and password only go to the host they came from. A home URL on
+		// another host (WordPress in a subdomain) is read as a logged-out visitor.
+		$same_host = strtolower( (string) wp_parse_url( home_url(), PHP_URL_HOST ) ) === strtolower( (string) wp_parse_url( admin_url(), PHP_URL_HOST ) );
+		$headers   = array( 'Cache-Control' => 'no-cache' );
+		if ( $same_host && isset( $_SERVER['PHP_AUTH_USER'], $_SERVER['PHP_AUTH_PW'] ) ) {
 			$headers['Authorization'] = 'Basic ' . base64_encode( wp_unslash( $_SERVER['PHP_AUTH_USER'] ) . ':' . wp_unslash( $_SERVER['PHP_AUTH_PW'] ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions, WordPress.Security.ValidatedSanitizedInput -- Passed on as is, like Site Health.
 		}
 		$response = wp_remote_get(
 			home_url( '/' ),
 			array(
 				'timeout'   => 10,
-				'cookies'   => wp_unslash( $_COOKIE ),
+				'cookies'   => $same_host ? wp_unslash( $_COOKIE ) : array(),
 				'headers'   => $headers,
 				'sslverify' => apply_filters( 'https_local_ssl_verify', false ), // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals -- Core filter.
 			)
@@ -1756,11 +1849,11 @@ class QA_Kit_Site_Structure {
 	 */
 
 	/**
-	 * The "Site structure review" prompt from the prompt library (a theme can
+	 * The "Site structure review" prompt from the prompts folder (a theme can
 	 * override it), followed by the report, for an AI agent working in the
 	 * project's code.
 	 *
-	 * @param array $report Result of run().
+	 * @param array $report Result of report().
 	 */
 	public static function prompt( $report ) {
 		$prompts = QA_Kit_Prompts::all();
@@ -1806,7 +1899,7 @@ class QA_Kit_Site_Structure {
 	/**
 	 * The report as markdown.
 	 *
-	 * @param array $report Result of run().
+	 * @param array $report Result of report().
 	 */
 	public static function to_markdown( $report ) {
 		$s   = $report['summary'];
@@ -1818,7 +1911,7 @@ class QA_Kit_Site_Structure {
 				$report['file'],
 				wp_date( 'Y-m-d', $report['uploaded'] ),
 				home_url( '/' ),
-				wp_date( 'Y-m-d H:i' )
+				wp_date( 'Y-m-d H:i', isset( $report['checked'] ) ? $report['checked'] : null )
 			),
 			sprintf(
 				'%d missing, %d to check, %d to verify by hand, %d found, %d reviewed, %d out of scope.',

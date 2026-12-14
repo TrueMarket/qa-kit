@@ -101,12 +101,18 @@ class QA_Kit_Test_Page {
 	/**
 	 * The test page, if it has been built and is not in the trash.
 	 *
+	 * The stored ID is only trusted when it points at QA Kit's own page. After a
+	 * partial database copy it can name a real page, which a rebuild would overwrite.
+	 *
 	 * @return WP_Post|null
 	 */
 	public static function page() {
 		$id   = (int) get_option( self::OPTION );
 		$post = $id ? get_post( $id ) : null;
-		return $post && 'trash' !== $post->post_status ? $post : null;
+		if ( ! $post || 'page' !== $post->post_type || 'trash' === $post->post_status || 'test-page' !== get_post_meta( $post->ID, self::META, true ) ) {
+			return null;
+		}
+		return $post;
 	}
 
 	/**
@@ -222,7 +228,7 @@ class QA_Kit_Test_Page {
 		}
 
 		set_transient( self::notice_key(), $notice, MINUTE_IN_SECONDS );
-		wp_safe_redirect( admin_url( 'tools.php?page=' . QA_Kit_Admin::SLUG ) . '#test-page' );
+		wp_safe_redirect( QA_Kit_Admin::url( 'test-page' ) );
 		exit;
 	}
 
@@ -424,7 +430,7 @@ class QA_Kit_Test_Page {
 	 */
 	private static function contents_row( $schema, $layouts, $planned ) {
 		$html  = '<p>' . sprintf(
-			'Built by QA Kit on %1$s from the <strong>%2$s</strong> field group. Each section changes one option from the baseline, and its title says which. Rebuild this page from Tools &gt; QA Kit after blocks or options change.',
+			'Built by QA Kit on %1$s from the <strong>%2$s</strong> field group. Each section changes one option from the baseline, and its title says which. Rebuild this page from Tools &gt; QA Kit &gt; Test page after blocks or options change.',
 			esc_html( wp_date( get_option( 'date_format' ) ) ),
 			esc_html( $schema['group']['title'] )
 		) . '</p>';

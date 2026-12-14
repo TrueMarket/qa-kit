@@ -1,17 +1,28 @@
 === QA Kit ===
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 0.2.2
+Stable tag: 0.2.3
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Developer QA tools for local and staging sites: front-end checks, ACF inspector, AI prompt library and a WP-CLI ACF audit. Does nothing on production.
+Developer QA tools for local and staging sites: front-end checks, ACF inspector, prompts for AI agents and a WP-CLI ACF audit. Does nothing on production.
 
 == Description ==
 
 QA Kit adds developer QA tools to local and staging sites and stays inert on production. See https://github.com/TrueMarket/qa-kit for details.
 
 == Changelog ==
+
+= 0.2.3 =
+* Split Tools > QA Kit into tabs, turned the prompt library into a table with Copy command and View buttons, and made Copy full report for AI wait for checks that are already running instead of starting them again.
+* Improved keyboard navigation, screen reader support and contrast in the panel and on Tools > QA Kit.
+* Changed the Site structure check to save its comparison so the tab opens quickly. It checks again by itself when pages, menus, terms, the theme or the front page settings change, and has a Check again button for theme code or ACF option changes.
+* Added a WP-CLI command, wp qa-kit acf-audit, that prints the ACF audit as a table, markdown, JSON or CSV. The ACF prompt now uses it.
+* Added uninstall cleanup: deleting QA Kit from the Plugins screen removes the test page and its media, the SSP, the saved comparison, notices and update data, on every site of a multisite network.
+* Changed the Errors check to also report failed AJAX and fetch requests on WordPress sites.
+* Fixed PHP notices on the Site structure check's template rows.
+* Fixed the Site structure check sending login cookies to the home page when it is on a different domain from the admin.
+* Fixed the test page buttons acting on another page when the saved test page ID pointed to a page QA Kit did not create.
 
 = 0.2.2 =
 * Changed the Copy for AI and Copy full report for AI reports to ask the AI to split its fixes into two lists: the ones it can make itself, and a checklist of the rest for the developer, ending with what to test by hand. The AI then offers to make its fixes and waits for the developer to say yes before editing any files.

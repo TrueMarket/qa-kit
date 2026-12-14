@@ -21,19 +21,37 @@
 		return ok ? Promise.resolve() : Promise.reject();
 	}
 
+	// data-copy names a textarea to copy; data-copy-text holds the text itself.
 	document.addEventListener('click', function (e) {
-		var btn = e.target.closest('[data-copy]');
+		var btn = e.target.closest('[data-copy], [data-copy-text]');
 		if (!btn) return;
-		var source = document.querySelector(btn.getAttribute('data-copy'));
-		if (!source) return;
+		var text = btn.getAttribute('data-copy-text');
+		if (text === null) {
+			var source = document.querySelector(btn.getAttribute('data-copy'));
+			if (!source) return;
+			text = source.value;
+		}
 		var label = btn.textContent;
-		copy(source.value).then(function () {
+		copy(text).then(function () {
 			btn.textContent = 'Copied!';
 		}, function () {
 			btn.textContent = 'Copy failed';
 		}).then(function () {
 			setTimeout(function () { btn.textContent = label; }, 1800);
 		});
+	});
+
+	// View / Hide buttons that show the table row named by aria-controls (a prompt's text).
+	document.addEventListener('click', function (e) {
+		var btn = e.target.closest('[data-toggle-row]');
+		if (!btn) return;
+		var row = document.getElementById(btn.getAttribute('aria-controls'));
+		if (!row) return;
+		var show = row.hidden;
+		row.hidden = !show;
+		btn.setAttribute('aria-expanded', String(show));
+		btn.textContent = show ? 'Hide' : 'View';
+		if (show) row.querySelector('textarea').focus();
 	});
 
 	// The bookmarklet button is for dragging to the bookmarks bar. Clicking it here would open QA Kit on this admin page.

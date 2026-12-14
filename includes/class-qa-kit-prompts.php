@@ -1,6 +1,6 @@
 <?php
 /**
- * Loads the markdown prompt library.
+ * Loads the markdown prompts that an AI agent runs.
  *
  * Prompts come from qa-kit/prompts, plus a qa-prompts folder in the active
  * theme if one exists (for project-specific prompts), plus any folders added

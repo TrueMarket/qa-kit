@@ -60,7 +60,7 @@
 			version: '',
 			cssUrl: asset('../css/toolbar.css'),
 			axeUrl: asset('../vendor/axe.min.js'),
-			promptsUrl: '',
+			adminUrl: '',
 			env: '',
 			breakpoints: [375, 768, 1024, 1440],
 			page: { object: document.title.trim() || location.pathname, template: '', files: [], theme: '' },
@@ -304,7 +304,7 @@
 					items.push(item(
 						level,
 						v.help + ' (' + v.id + ', ' + v.impact + ')',
-						idx === 0 ? n.failureSummary.replace(/\n/g, ' ') + ' ' + v.helpUrl : n.failureSummary.replace(/\n/g, ' '),
+						idx === 0 ? n.failureSummary.replace(/\s+/g, ' ').trim() + ' ' + v.helpUrl : n.failureSummary.replace(/\s+/g, ' ').trim(),
 						el,
 						{ selector: target }
 					));
@@ -520,7 +520,7 @@
 				else items.push(item('pass', label, f.preview, null, { indent: 1 }));
 			});
 		});
-		items.push(item('info', 'Run the ACF audit in Tools > QA Kit to find fields that are defined but never used in the theme, and vice versa.'));
+		items.push(item('info', 'Run the ACF audit (Tools > QA Kit > ACF audit, or wp qa-kit acf-audit) to find fields that are defined but never used in the theme, and vice versa.'));
 		return { items: items };
 	}
 
@@ -639,18 +639,23 @@
 
 	function checkErrors() {
 		var items = [];
+		var reported = {};
 		(D.phpErrors || []).forEach(function (e) {
 			items.push(item(e.type === 'Warning' ? 'error' : 'warn', 'PHP ' + e.type + ': ' + e.message, e.file + ':' + e.line));
 		});
 		(window.__qaKitErrors || []).forEach(function (e) {
 			var label = { js: 'JS error', promise: 'Unhandled promise rejection', console: 'console.error', resource: 'Failed request' }[e.type] || e.type;
+			if (e.type === 'resource') reported[e.source] = true;
 			items.push(item('error', label + ': ' + e.message, e.source || ''));
 		});
-		if (!WP) {
-			failedRequests().forEach(function (r) {
-				items.push(item('error', 'Failed request (HTTP ' + r.responseStatus + '): ' + r.name.split('/').pop().split('?')[0], r.name));
-			});
-		}
+		// Also catches fetch and AJAX calls that came back 4xx or 5xx (admin-ajax.php, the REST
+		// API), which fire no error event. QA Kit's own files and breakpoint frames are left out:
+		// on a 404 page the frames load a 404 too.
+		var frame = frameUrl();
+		failedRequests().forEach(function (r) {
+			if (reported[r.name] || r.name.indexOf('qa-kit') !== -1 || r.name === frame) return;
+			items.push(item('error', 'Failed request (HTTP ' + r.responseStatus + '): ' + r.name.split('/').pop().split('?')[0], r.name));
+		});
 		if (!items.length) items.push(item('pass', WP ? 'No PHP notices, JS errors or failed requests captured' : 'No JS errors or failed requests captured'));
 		if (!WP) items.push(item('info', 'JS errors thrown before QA Kit opened are not captured. Reload with the browser console open to see them.'));
 		return { items: items };
@@ -749,20 +754,27 @@
 		root.innerHTML =
 			'<style>.panel:not(.open){display:none}.panel:not(.styled){visibility:hidden}</style>' +
 			'<link rel="stylesheet" href="' + esc(D.cssUrl) + '">' +
-			'<aside class="panel' + (WP ? '' : ' web') + '" role="dialog" aria-label="QA Kit">' +
+			'<div class="panel' + (WP ? '' : ' web') + '" role="dialog" aria-label="QA Kit" tabindex="-1">' +
 			'<div class="resize" role="separator" aria-orientation="vertical" aria-label="Resize QA Kit panel" aria-valuemin="' + MIN_WIDTH + '" tabindex="0" title="Drag to resize. Double-click to reset."></div>' +
 			'<div class="hd"><strong>QA Kit</strong><span class="ver">' + esc(D.version) + '</span>' +
 			'<button class="run-all" type="button">Run all</button>' +
 			'<button class="close" type="button" aria-label="Close QA Kit">&times;</button></div>' +
-			'<nav class="tabs"></nav>' +
+			'<nav class="tabs" aria-label="Checks"></nav>' +
 			'<div class="body" tabindex="-1"></div>' +
 			'<div class="ft"><button class="report" type="button">Copy full report for AI</button>' +
-			(D.promptsUrl ? '<a href="' + esc(D.promptsUrl) + '">Prompt library</a>' : '') + '</div>' +
-			'</aside>';
+			(D.adminUrl ? '<a href="' + esc(D.adminUrl) + '">Prompts and site checks</a>' : '') + '</div>' +
+			'</div>';
 		panel = root.querySelector('.panel');
 		// Hidden until its stylesheet loads, so it does not flash unstyled. Shown unstyled if that fails.
+		// It cannot take focus while hidden, so open() leaves that to this.
 		var css = root.querySelector('link');
-		var styled = function () { panel.classList.add('styled'); };
+		var styled = function () {
+			panel.classList.add('styled');
+			if (focusWhenStyled) {
+				focusWhenStyled = false;
+				panel.focus({ preventScroll: true });
+			}
+		};
 		css.addEventListener('load', styled);
 		css.addEventListener('error', styled);
 		body = root.querySelector('.body');
@@ -844,16 +856,30 @@
 		});
 	}
 
+	// Opening moves keyboard focus into the panel, and closing it from inside the panel
+	// (Escape or the close button) gives focus back to where it was.
+	var returnFocus = null;
+	var focusWhenStyled = false;
+
 	function open(tab) {
 		build();
+		var wasOpen = panel.classList.contains('open');
 		panel.classList.add('open');
 		if (tab) show(tab);
 		else render();
+		if (wasOpen) return;
+		returnFocus = document.activeElement;
+		if (panel.classList.contains('styled')) panel.focus({ preventScroll: true });
+		else focusWhenStyled = true;
 	}
 
 	function close() {
+		var inside = root && root.activeElement;
 		if (panel) panel.classList.remove('open');
 		closePreview();
+		focusWhenStyled = false;
+		if (inside && returnFocus && returnFocus.focus && document.contains(returnFocus)) returnFocus.focus({ preventScroll: true });
+		returnFocus = null;
 	}
 
 	function renderTabs() {
@@ -868,16 +894,18 @@
 	}
 
 	function tab(id, label, res) {
+		// Badges say in words, for screen readers, what their number or symbol means.
 		var badge = '';
 		if (res && res.items) {
 			var c = counts(res.items);
-			if (c.error) badge = '<span class="b error">' + c.error + '</span>';
-			else if (c.warn) badge = '<span class="b warn">' + c.warn + '</span>';
-			else badge = '<span class="b pass">&#10003;</span>';
+			if (c.error) badge = '<span class="b error">' + c.error + '<span class="sr"> ' + (c.error === 1 ? 'error' : 'errors') + '</span></span>';
+			else if (c.warn) badge = '<span class="b warn">' + c.warn + '<span class="sr"> ' + (c.warn === 1 ? 'warning' : 'warnings') + '</span></span>';
+			else badge = '<span class="b pass"><span aria-hidden="true">&#10003;</span><span class="sr"> passed</span></span>';
 		} else if (res && res.running) {
-			badge = '<span class="b run">&hellip;</span>';
+			badge = '<span class="b run"><span aria-hidden="true">&hellip;</span><span class="sr"> running</span></span>';
 		}
-		return '<button type="button" data-tab="' + id + '" class="' + (activeTab === id ? 'active' : '') + '">' + esc(label) + badge + '</button>';
+		var current = activeTab === id;
+		return '<button type="button" data-tab="' + id + '" class="' + (current ? 'active' : '') + '"' + (current ? ' aria-current="true"' : '') + '>' + esc(label) + badge + '</button>';
 	}
 
 	function show(id) {
@@ -889,20 +917,34 @@
 		render();
 	}
 
+	// Check id => promise of its results, while it runs.
+	var running = {};
+
 	function runCheck(id) {
 		results[id] = { running: true };
 		renderTabs();
 		if (activeTab === id) render();
-		return Promise.resolve()
+		var run = Promise.resolve()
 			.then(function () { return CHECKS[id].run(); })
 			.catch(function (e) { return { items: [item('error', 'Check failed: ' + e.message)] }; })
 			.then(function (res) {
+				// Re-run started a newer run of this check while this one ran: its results win.
+				if (running[id] !== run) return running[id];
+				delete running[id];
 				if (res && res.items) res.items = sortItems(res.items);
 				results[id] = res;
 				renderTabs();
 				if (activeTab === id || activeTab === 'summary') render();
 				return res;
 			});
+		running[id] = run;
+		return run;
+	}
+
+	// A check's results, running it only when it has none and is not running already.
+	function ensureCheck(id) {
+		if (running[id]) return running[id];
+		return results[id] ? Promise.resolve(results[id]) : runCheck(id);
 	}
 
 	function runAll() {
@@ -935,7 +977,10 @@
 			var style = it.indent ? ' style="padding-left:' + (10 + it.indent * 14) + 'px"' : '';
 			return '<li class="item ' + it.level + clickable + (it.group ? ' group' : '') + '" data-i="' + i + '"' + style + '>' +
 				'<span class="lvl">' + (it.level === 'warn' ? 'warning' : it.level) + '</span>' +
-				'<div><div class="t">' + esc(it.text) + '</div>' +
+				// A finding with an element on the page is a button, so it can be shown from the keyboard too.
+				'<div>' + (it.el
+					? '<button type="button" class="t locate" title="Show on the page">' + esc(it.text) + '</button>'
+					: '<div class="t">' + esc(it.text) + '</div>') +
 				(it.detail ? '<div class="d">' + esc(it.detail) + '</div>' : '') +
 				(it.selector ? '<code>' + esc(it.selector) + '</code>' : '') +
 				'</div></li>';
@@ -1137,24 +1182,29 @@
 		return copyReport(Object.keys(CHECKS), root.querySelector('.report'), 'Copy full report for AI');
 	}
 
-	// Runs any of the checks that have no results yet, then copies their report.
+	// Runs the checks that have no results yet (waiting for any already running), then
+	// copies their report.
 	function copyReport(ids, btn, label) {
-		var missing = ids.filter(function (id) { return !results[id] || results[id].running; });
-		var ready = Promise.resolve();
-		if (missing.length) {
-			btn.textContent = 'Running checks…';
-			ready = ids.length > 1 ? runAll() : runCheck(ids[0]);
-		}
-		return ready.then(function () {
+		var waited = ids.some(function (id) { return !results[id] || results[id].running; });
+		if (waited) btn.textContent = 'Running checks…';
+		return Promise.all(ids.map(ensureCheck)).then(function () {
 			var report = buildReport(ids);
 			return copyText(report).then(function () {
 				btn.textContent = 'Copied!';
 			}, function () {
+				// Browsers only let a page copy shortly after a click. When the checks took
+				// that long, the next click copies straight away.
+				if (waited) {
+					btn.textContent = 'Checks done: click to copy';
+					return true;
+				}
 				btn.textContent = 'Copy failed: select the text below';
+				var old = body.querySelector('.report-text');
+				if (old) old.remove();
 				body.querySelector('.tab-head').insertAdjacentHTML('afterend', '<textarea class="report-text" readonly>' + esc(report) + '</textarea>');
 			});
-		}).then(function () {
-			setTimeout(function () { btn.textContent = label; }, 2500);
+		}).then(function (keep) {
+			if (!keep) setTimeout(function () { btn.textContent = label; }, 2500);
 		});
 	}
 

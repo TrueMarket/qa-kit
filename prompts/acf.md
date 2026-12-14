@@ -6,7 +6,7 @@ description: Every ACF field is output, escaped and handles empty values. Run th
 
 Check that every ACF field is hooked up correctly in the theme.
 
-First, find the field definitions (`acf-json` folder, `acf_add_local_field_group()` calls, or ask me to paste the ACF audit from Tools > QA Kit > Copy audit as markdown). Then map each field group to the templates and blocks that use it.
+First, find the field definitions (`acf-json` folder, `acf_add_local_field_group()` calls). If WP-CLI works in this project, run `wp qa-kit acf-audit --format=markdown` for QA Kit's audit of fields that are missing, unused or only mentioned. Otherwise ask me to paste it from Tools > QA Kit > ACF audit > Copy audit as markdown. Then map each field group to the templates and blocks that use it.
 
 Check:
 

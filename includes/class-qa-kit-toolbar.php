@@ -106,9 +106,9 @@ class QA_Kit_Toolbar {
 		$bar->add_node(
 			array(
 				'parent' => 'qa-kit',
-				'id'     => 'qa-kit-prompts',
-				'title'  => 'Prompt library',
-				'href'   => admin_url( 'tools.php?page=qa-kit' ),
+				'id'     => 'qa-kit-admin',
+				'title'  => 'Prompts and site checks',
+				'href'   => QA_Kit_Admin::url(),
 			)
 		);
 	}
@@ -162,7 +162,7 @@ var ce=console.error;console.error=function(){try{p({type:'console',message:Arra
 			'version'   => QA_KIT_VERSION,
 			'cssUrl'    => QA_KIT_URL . 'assets/css/toolbar.css?ver=' . QA_KIT_VERSION,
 			'axeUrl'    => QA_KIT_URL . 'assets/vendor/axe.min.js?ver=' . QA_KIT_VERSION,
-			'promptsUrl'  => admin_url( 'tools.php?page=qa-kit' ),
+			'adminUrl'    => QA_Kit_Admin::url(),
 			'env'         => wp_get_environment_type(),
 			'blogPublic'  => (bool) get_option( 'blog_public' ),
 			'breakpoints' => array_map( 'intval', apply_filters( 'qa_kit_breakpoints', array( 375, 768, 1024, 1440 ) ) ),
@@ -176,6 +176,8 @@ var ce=console.error;console.error=function(){try{p({type:'console',message:Arra
 			'phpErrors' => self::$php_errors,
 		);
 
-		wp_add_inline_script( 'qa-kit-toolbar', 'window.qaKitData = ' . wp_json_encode( $data ) . ';', 'before' );
+		// JSON_HEX_TAG: titles and PHP messages can hold "<!--<script", which would stop the
+		// browser from ending this script tag where it should.
+		wp_add_inline_script( 'qa-kit-toolbar', 'window.qaKitData = ' . wp_json_encode( $data, JSON_HEX_TAG | JSON_HEX_AMP ) . ';', 'before' );
 	}
 }
