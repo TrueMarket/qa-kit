@@ -1,16 +1,16 @@
 ---
 order: 4
-description: Every ACF field is output, escaped and handles empty values. Run the ACF audit in Tools > QA Kit first.
+description: Every ACF field is output, escaped and handles empty values.
 ---
 # ACF fields review
 
 Check that every ACF field is hooked up correctly in the theme.
 
-First, find the field definitions (`acf-json` folder, `acf_add_local_field_group()` calls). If WP-CLI works in this project, run `wp qa-kit acf-audit --format=markdown` for QA Kit's audit of fields that are missing, unused or only mentioned. Otherwise ask me to paste it from Tools > QA Kit > ACF audit > Copy audit as markdown. Then map each field group to the templates and blocks that use it.
+First, find the field definitions (`acf-json` folder, `acf_add_local_field_group()` calls). If some groups are only in the database, ask me to export them from ACF > Tools. Then map each field group to the templates and blocks that use it.
 
 Check:
 
-- **Wiring:** every field is output somewhere. Every `get_field()`, `the_field()`, `have_rows()` and `get_sub_field()` call matches a real field name and the right context (post, `'option'`, `'term_ID'`, block).
+- **Wiring:** every field is output somewhere. Before calling a field unused, check whether it is read as an array value from `get_fields()`, a parent group or a repeater row. Every `get_field()`, `the_field()`, `have_rows()` and `get_sub_field()` call matches a real field name and the right context (post, `'option'`, `'term_ID'`, block).
 - **Empty values:** templates do not print empty wrappers, headings, buttons or broken images when a field is empty. Repeaters and flexible content with zero rows output nothing.
 - **Escaping:** `esc_html()`, `esc_attr()`, `esc_url()` or `wp_kses_post()` on every output. No bare `the_field()` on text that could hold HTML. WYSIWYG fields use `wp_kses_post()`.
 - **Return formats:** image, file, link, post object and relationship fields are handled according to their return format (array vs ID vs URL). Link fields use `target` and `title`.

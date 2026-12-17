@@ -18,10 +18,6 @@ Updates appear on the Plugins screen like any other plugin.
 
 Delete QA Kit from the Plugins screen before launch. Deleting it also removes everything it saved: the Flexible layout test page and its placeholder media, the Site Structure Proposal and its reviewed marks.
 
-## WP-CLI
-
-`wp qa-kit acf-audit` runs the ACF wiring audit from the ACF audit tab of Tools > QA Kit: fields called in the theme that don't exist, and fields that are defined but never used. Add `--format=markdown` for the same report as *Copy audit as markdown*, or `--format=json` / `--format=csv`. Add `--all` to include the fields that are used.
-
 ## Checking other sites
 
 The bookmarklet runs the front-end checks on any site, WordPress or not, without installing anything on it. Use it on live sites, on sites built with Webflow, Shopify or Squarespace, or on a prospect's site.

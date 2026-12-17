@@ -602,7 +602,6 @@
 				else items.push(item('pass', label, f.preview, null, { indent: 1 }));
 			});
 		});
-		items.push(item('info', 'Run the ACF audit (Tools > QA Kit > ACF audit, or wp qa-kit acf-audit) to find fields that are defined but never used in the theme, and vice versa.'));
 		return { items: items };
 	}
 

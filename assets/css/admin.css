@@ -22,8 +22,6 @@
 
 .qa-kit-notes { margin: 0 0 8px 20px; list-style: disc; }
 
-.qa-kit-toggle { margin-left: 12px; }
-.qa-kit-audit.hide-used tr.status-used:not(.flagged) { display: none; }
 .qa-kit-pill {
 	display: inline-block;
 	padding: 1px 8px;
@@ -33,9 +31,6 @@
 	background: #f0f0f1;
 }
 .qa-kit-pill.missing { background: #fcf0f1; color: #b32d2e; }
-.qa-kit-pill.unused { background: #fcf9e8; color: #996800; }
-.qa-kit-pill.mentioned { background: #f0f6fc; color: #2271b1; }
-.qa-kit-pill.used { background: #edfaef; color: #007017; }
 
 /* Site structure check */
 .qa-kit-ssp-upload details { margin: 0 0 8px; }

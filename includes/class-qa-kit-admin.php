@@ -1,6 +1,6 @@
 <?php
 /**
- * Tools > QA Kit: a tab each for the prompts, ACF audit, Flexible layout test page,
+ * Tools > QA Kit: a tab each for the prompts, Flexible layout test page,
  * site structure check and bookmarklet. Only the open tab does its work, so the site
  * structure check does not slow down opening the page for a prompt.
  */
@@ -14,7 +14,6 @@ class QA_Kit_Admin {
 	/** Tabs: slug => label. The first is the default. */
 	const TABS = array(
 		'prompts'        => 'Prompts',
-		'acf-audit'      => 'ACF audit',
 		'test-page'      => 'Test page',
 		'site-structure' => 'Site structure',
 		'bookmarklet'    => 'Bookmarklet',
@@ -88,9 +87,6 @@ class QA_Kit_Admin {
 			</nav>
 			<?php
 			switch ( $tab ) {
-				case 'acf-audit':
-					self::tab_acf_audit();
-					break;
 				case 'test-page':
 					self::tab_test_page();
 					break;
@@ -167,28 +163,6 @@ class QA_Kit_Admin {
 			$command .= sprintf( '; the full path is %s', wp_normalize_path( $file ) );
 		}
 		return $command . '.';
-	}
-
-	private static function tab_acf_audit() {
-		// An expired link (a tab left open overnight) shows the Run button again instead of an error page.
-		$run_audit = isset( $_GET['qa_kit_audit'], $_GET['_wpnonce'] ) && wp_verify_nonce( sanitize_key( wp_unslash( $_GET['_wpnonce'] ) ), 'qa_kit_audit' );
-		$audit_url = wp_nonce_url( add_query_arg( 'qa_kit_audit', 1, self::url( 'acf-audit' ) ), 'qa_kit_audit' );
-		?>
-		<h2>ACF wiring audit</h2>
-		<p class="description">
-			Checks that the site's ACF fields and the theme code match, by looking for each field's name in <code>get_field()</code>, <code>the_field()</code>, <code>have_rows()</code> and similar calls.
-			It lists fields the theme calls that do not exist (<em>missing</em>, often a typo or a renamed field) and fields that exist but the theme never uses (<em>unused</em>).
-			It only reads the code and changes nothing. A field whose name is put together in code can show as unused, so check before deleting one.
-		</p>
-		<p class="description">
-			This is not the same as the <em>ACF</em> check in the front-end QA Kit panel, which shows the fields on the page you are viewing and which ones are empty.
-		</p>
-		<?php
-		if ( $run_audit ) {
-			self::render_audit( QA_Kit_ACF_Audit::run(), $audit_url );
-		} else {
-			echo '<p><a class="button button-primary" href="' . esc_url( $audit_url ) . '">Run ACF audit</a></p>';
-		}
 	}
 
 	private static function tab_test_page() {
@@ -508,46 +482,5 @@ class QA_Kit_Admin {
 			</p>
 			<?php
 		endif;
-	}
-
-	/**
-	 * @param array  $result    From QA_Kit_ACF_Audit::run().
-	 * @param string $audit_url Link that runs the audit again.
-	 */
-	private static function render_audit( $result, $audit_url ) {
-		if ( ! empty( $result['error'] ) ) {
-			echo '<div class="notice notice-warning inline"><p>' . esc_html( $result['error'] ) . '</p></div>';
-			return;
-		}
-		$s = $result['summary'];
-		?>
-		<ul class="qa-kit-summary">
-			<li class="missing"><strong><?php echo (int) $s['missing']; ?></strong> missing</li>
-			<li class="unused"><strong><?php echo (int) $s['unused']; ?></strong> unused</li>
-			<li class="mentioned"><strong><?php echo (int) $s['mentioned']; ?></strong> mentioned only</li>
-			<li class="used"><strong><?php echo (int) $s['used']; ?></strong> used</li>
-			<li><?php echo (int) $result['files']; ?> files scanned</li>
-		</ul>
-		<p class="qa-kit-actions">
-			<button type="button" class="button" data-copy="#qa-kit-audit-md">Copy audit as markdown</button>
-			<a class="button" href="<?php echo esc_url( $audit_url ); ?>">Run again</a>
-			<label class="qa-kit-toggle"><input type="checkbox" id="qa-kit-show-used"> Show used fields</label>
-		</p>
-		<textarea hidden id="qa-kit-audit-md"><?php echo esc_textarea( QA_Kit_ACF_Audit::to_markdown( $result ) ); ?></textarea>
-		<table class="widefat striped qa-kit-audit">
-			<thead><tr><th>Status</th><th>Field</th><th>Type</th><th>Group</th><th>Note</th></tr></thead>
-			<tbody>
-			<?php foreach ( $result['rows'] as $row ) : ?>
-				<tr class="status-<?php echo esc_attr( $row['status'] . ( $row['flag'] ? ' flagged' : '' ) ); ?>">
-					<td><span class="qa-kit-pill <?php echo esc_attr( $row['status'] ); ?>"><?php echo esc_html( $row['status'] ); ?></span></td>
-					<td><code><?php echo esc_html( $row['field'] ); ?></code><?php echo $row['label'] ? '<br><span class="description">' . esc_html( $row['label'] ) . '</span>' : ''; ?></td>
-					<td><?php echo esc_html( $row['type'] ); ?></td>
-					<td><?php echo esc_html( $row['group'] ); ?></td>
-					<td><?php echo esc_html( $row['note'] ); ?></td>
-				</tr>
-			<?php endforeach; ?>
-			</tbody>
-		</table>
-		<?php
 	}
 }

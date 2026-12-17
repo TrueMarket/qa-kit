@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name:       QA Kit
- * Description:       Developer QA tools for local and staging sites: front-end checks, ACF inspector, prompts for AI agents and a WP-CLI ACF audit. Does nothing on production.
- * Version:           0.2.5
+ * Description:       Developer QA tools for local and staging sites: front-end checks, ACF inspector and prompts for AI agents. Does nothing on production.
+ * Version:           0.2.6
  * Requires at least: 6.0
  * Requires PHP:      7.4
  * Author:            True Market
@@ -14,7 +14,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'QA_KIT_VERSION', '0.2.5' );
+define( 'QA_KIT_VERSION', '0.2.6' );
 define( 'QA_KIT_FILE', __FILE__ );
 define( 'QA_KIT_DIR', plugin_dir_path( __FILE__ ) );
 define( 'QA_KIT_URL', plugin_dir_url( __FILE__ ) );
@@ -114,7 +114,6 @@ if ( ! qa_kit_is_enabled() ) {
 
 require_once QA_KIT_DIR . 'includes/class-qa-kit-context.php';
 require_once QA_KIT_DIR . 'includes/class-qa-kit-prompts.php';
-require_once QA_KIT_DIR . 'includes/class-qa-kit-acf-audit.php';
 require_once QA_KIT_DIR . 'includes/class-qa-kit-toolbar.php';
 require_once QA_KIT_DIR . 'includes/class-qa-kit-admin.php';
 require_once QA_KIT_DIR . 'includes/class-qa-kit-test-page.php';
@@ -124,7 +123,3 @@ QA_Kit_Toolbar::init();
 QA_Kit_Admin::init();
 QA_Kit_Test_Page::init();
 QA_Kit_Site_Structure::init();
-
-if ( defined( 'WP_CLI' ) && WP_CLI ) {
-	WP_CLI::add_command( 'qa-kit acf-audit', array( 'QA_Kit_ACF_Audit', 'cli' ) );
-}

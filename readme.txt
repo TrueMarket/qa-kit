@@ -1,17 +1,21 @@
 === QA Kit ===
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 0.2.5
+Stable tag: 0.2.6
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Developer QA tools for local and staging sites: front-end checks, ACF inspector, prompts for AI agents and a WP-CLI ACF audit. Does nothing on production.
+Developer QA tools for local and staging sites: front-end checks, ACF inspector and prompts for AI agents. Does nothing on production.
 
 == Description ==
 
 QA Kit adds developer QA tools to local and staging sites and stays inert on production. See https://github.com/TrueMarket/qa-kit for details.
 
 == Changelog ==
+
+= 0.2.6 =
+* Removed the ACF audit tab from Tools > QA Kit and the wp qa-kit acf-audit command. The ACF check in the panel and the ACF prompt are still there.
+* Changed the ACF prompt to work without the audit. It asks for an export of field groups that are only in the database, and checks whether a field is read through a parent group or repeater before calling it unused.
 
 = 0.2.5 =
 * Clarified on Tools > QA Kit what the ACF audit looks for, what missing and unused mean, and how it differs from the ACF check in the panel.

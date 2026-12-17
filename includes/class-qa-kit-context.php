@@ -1,6 +1,6 @@
 <?php
 /**
- * Collects page context and ACF field data for the toolbar and audit.
+ * Collects page context and ACF field data for the toolbar.
  */
 
 defined( 'ABSPATH' ) || exit;
@@ -9,55 +9,6 @@ class QA_Kit_Context {
 
 	/** ACF field types that never hold a value. */
 	const ACF_LAYOUT_TYPES = array( 'tab', 'message', 'accordion' );
-
-	/**
-	 * All ACF field groups (DB, local JSON and PHP) with flattened field lists.
-	 */
-	public static function acf_field_groups() {
-		if ( ! function_exists( 'acf_get_field_groups' ) ) {
-			return array();
-		}
-		$out = array();
-		foreach ( acf_get_field_groups() as $group ) {
-			$out[] = array(
-				'key'    => $group['key'],
-				'title'  => $group['title'],
-				'fields' => self::flatten_fields( acf_get_fields( $group ) ),
-			);
-		}
-		return $out;
-	}
-
-	/**
-	 * Flatten nested ACF fields (repeaters, groups, flexible layouts).
-	 *
-	 * @param array  $fields Fields.
-	 * @param string $parent Parent field name.
-	 */
-	public static function flatten_fields( $fields, $parent = '' ) {
-		$out = array();
-		foreach ( (array) $fields as $field ) {
-			$out[] = array(
-				'key'      => $field['key'],
-				'name'     => $field['name'],
-				'label'    => $field['label'],
-				'type'     => $field['type'],
-				'required' => ! empty( $field['required'] ),
-				'parent'   => $parent,
-			);
-			if ( ! empty( $field['sub_fields'] ) ) {
-				$out = array_merge( $out, self::flatten_fields( $field['sub_fields'], $field['name'] ) );
-			}
-			if ( ! empty( $field['layouts'] ) ) {
-				foreach ( $field['layouts'] as $layout ) {
-					if ( ! empty( $layout['sub_fields'] ) ) {
-						$out = array_merge( $out, self::flatten_fields( $layout['sub_fields'], $field['name'] . ' > ' . $layout['name'] ) );
-					}
-				}
-			}
-		}
-		return $out;
-	}
 
 	/**
 	 * ACF fields assigned to the current queried object, with values and empty flags.

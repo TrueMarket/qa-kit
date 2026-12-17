@@ -73,6 +73,5 @@
 		toggle.addEventListener('change', apply);
 		apply();
 	}
-	hideUntilChecked('qa-kit-show-used', '.qa-kit-audit', 'hide-used');
 	hideUntilChecked('qa-kit-ssp-show-all', '.qa-kit-ssp', 'hide-done');
 })();
