@@ -1,7 +1,7 @@
 === QA Kit ===
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 0.2.4
+Stable tag: 0.2.5
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,6 +12,10 @@ Developer QA tools for local and staging sites: front-end checks, ACF inspector,
 QA Kit adds developer QA tools to local and staging sites and stays inert on production. See https://github.com/TrueMarket/qa-kit for details.
 
 == Changelog ==
+
+= 0.2.5 =
+* Clarified on Tools > QA Kit what the ACF audit looks for, what missing and unused mean, and how it differs from the ACF check in the panel.
+* Changed the View button for the Flexible layout test page to open the page in a new tab.
 
 = 0.2.4 =
 * Made the Breakpoints findings clickable. Clicking one opens a live preview at the width where the problem was found, with its elements outlined and a note when some cannot be seen, such as links in a closed menu. The preview sits beside the panel when there is room.

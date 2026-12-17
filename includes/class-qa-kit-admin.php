@@ -176,7 +176,12 @@ class QA_Kit_Admin {
 		?>
 		<h2>ACF wiring audit</h2>
 		<p class="description">
-			Compares every registered ACF field with <code>get_field()</code>, <code>the_field()</code>, <code>have_rows()</code> and similar calls in the theme.
+			Checks that the site's ACF fields and the theme code match, by looking for each field's name in <code>get_field()</code>, <code>the_field()</code>, <code>have_rows()</code> and similar calls.
+			It lists fields the theme calls that do not exist (<em>missing</em>, often a typo or a renamed field) and fields that exist but the theme never uses (<em>unused</em>).
+			It only reads the code and changes nothing. A field whose name is put together in code can show as unused, so check before deleting one.
+		</p>
+		<p class="description">
+			This is not the same as the <em>ACF</em> check in the front-end QA Kit panel, which shows the fields on the page you are viewing and which ones are empty.
 		</p>
 		<?php
 		if ( $run_audit ) {
@@ -491,7 +496,7 @@ class QA_Kit_Admin {
 			<?php wp_nonce_field( QA_Kit_Test_Page::ACTION ); ?>
 			<button type="submit" name="qa_kit_do" value="build" class="button button-primary"><?php echo $page ? 'Rebuild test page' : 'Create test page'; ?></button>
 			<?php if ( $page ) : ?>
-				<a class="button" href="<?php echo esc_url( get_permalink( $page ) ); ?>">View</a>
+				<a class="button" href="<?php echo esc_url( get_permalink( $page ) ); ?>" target="_blank" rel="noopener">View<span class="screen-reader-text"> (opens in a new tab)</span></a>
 				<a class="button" href="<?php echo esc_url( get_edit_post_link( $page->ID ) ); ?>">Edit</a>
 				<button type="submit" name="qa_kit_do" value="delete" class="button button-link-delete" data-confirm="Delete the test page and its placeholder media?">Delete page and test media</button>
 			<?php endif; ?>
