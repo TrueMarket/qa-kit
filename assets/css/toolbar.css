@@ -229,6 +229,7 @@ code {
 .preview-bar { display: flex; align-items: center; gap: 16px; padding: 10px 16px; border-bottom: 1px solid #2a2e35; }
 .preview-bar strong { margin-right: auto; }
 .preview-bar button, .preview-bar select { background: #1f2228; color: #e8eaee; border: 1px solid #3a3f48; border-radius: 6px; padding: 4px 10px; font: inherit; }
+.preview-note { margin: 0; padding: 8px 16px; border-bottom: 1px solid #2a2e35; }
 .frames { flex: 1; display: flex; gap: 24px; padding: 16px; overflow: auto; align-items: flex-start; }
 .frames figure { margin: 0; flex: 0 0 auto; }
 .frames figcaption { margin-bottom: 6px; color: #9aa1ad; font-size: 12px; }

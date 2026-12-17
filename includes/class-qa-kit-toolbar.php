@@ -10,6 +10,9 @@ class QA_Kit_Toolbar {
 	/** @var string Template file WordPress chose for this request. */
 	private static $template = '';
 
+	/** @var string[] Files PHP had loaded before the template, such as functions.php and its includes. */
+	private static $setup_files = array();
+
 	/** @var array PHP notices and warnings captured during the request. */
 	private static $php_errors = array();
 
@@ -66,7 +69,8 @@ class QA_Kit_Toolbar {
 	}
 
 	public static function capture_template( $template ) {
-		self::$template = $template;
+		self::$template    = $template;
+		self::$setup_files = get_included_files();
 		return $template;
 	}
 
@@ -149,7 +153,7 @@ var ce=console.error;console.error=function(){try{p({type:'console',message:Arra
 
 		$theme_dirs = array_unique( array( wp_normalize_path( get_stylesheet_directory() ), wp_normalize_path( get_template_directory() ) ) );
 		$parts      = array();
-		foreach ( get_included_files() as $file ) {
+		foreach ( array_diff( get_included_files(), self::$setup_files ) as $file ) {
 			$file = wp_normalize_path( $file );
 			foreach ( $theme_dirs as $dir ) {
 				if ( 0 === strpos( $file, $dir . '/' ) ) {

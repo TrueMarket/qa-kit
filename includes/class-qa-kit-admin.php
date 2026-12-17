@@ -113,9 +113,8 @@ class QA_Kit_Admin {
 		?>
 		<h2>Prompts for AI agents</h2>
 		<p class="description">
-			Open the project in your IDE, click <em>Copy command</em> and paste it into Claude Code (or another AI agent). The agent reads the prompt file and reviews the code.
-			To add the front-end findings for a page, open it, choose <em>QA Kit &gt; Copy full report for AI</em> and paste the report with the command.
-			For an AI chat that cannot see the code, click <em>View</em> and copy the prompt text instead.
+			Each prompt has an AI agent review the theme code for problems. To run one, open the project in your IDE, click <em>Copy command</em> and paste it into Claude Code (or another AI agent).
+			This is not the same as <em>Copy for AI</em> in the front-end QA Kit panel, which copies the issues QA Kit found on the page you are viewing, for the AI to fix.
 		</p>
 		<?php if ( $prompts ) : ?>
 			<table class="widefat qa-kit-prompts">
@@ -178,7 +177,6 @@ class QA_Kit_Admin {
 		<h2>ACF wiring audit</h2>
 		<p class="description">
 			Compares every registered ACF field with <code>get_field()</code>, <code>the_field()</code>, <code>have_rows()</code> and similar calls in the theme.
-			Add plugin folders with the <code>qa_kit_scan_paths</code> filter. With WP-CLI, run <code>wp qa-kit acf-audit</code>.
 		</p>
 		<?php
 		if ( $run_audit ) {

@@ -151,6 +151,20 @@
 		return parts.join(' > ');
 	}
 
+	// Exact path from <body>, to find an element again in another copy of the page.
+	// selectorFor() is for reading, and can match several elements.
+	function pathTo(el) {
+		var parts = [];
+		for (var node = el; node && node.localName !== 'body'; node = node.parentElement) {
+			var n = 1;
+			for (var s = node.previousElementSibling; s; s = s.previousElementSibling) {
+				if (s.localName === node.localName) n++;
+			}
+			parts.unshift(CSS.escape(node.localName) + ':nth-of-type(' + n + ')');
+		}
+		return ['body'].concat(parts).join(' > ');
+	}
+
 	function visible(el) {
 		var r = el.getBoundingClientRect();
 		if (r.width === 0 && r.height === 0) return false;
@@ -169,6 +183,34 @@
 		return false;
 	}
 
+	// Whether fixed and absolute elements inside this one are positioned from it, not from the page.
+	function holdsFixed(cs) {
+		return ['transform', 'translate', 'scale', 'rotate', 'filter', 'backdropFilter', 'perspective'].some(function (p) {
+			return cs[p] && cs[p] !== 'none';
+		}) || /transform|filter|perspective/.test(cs.willChange) || /paint|layout|strict|content/.test(cs.contain);
+	}
+
+	// The right edge of the part of an element that is not cut off by a container, such as a
+	// slider. What is cut off cannot make the page scroll sideways.
+	function reachRight(el, win) {
+		var html = el.ownerDocument.documentElement;
+		var right = el.getBoundingClientRect().right;
+		var position = win.getComputedStyle(el).position;
+		for (var n = el.parentElement; n && n !== html; n = n.parentElement) {
+			// Overflow set on <body> applies to the whole window, unless <html> sets its own.
+			if (n.localName === 'body' && win.getComputedStyle(html).overflowX === 'visible') break;
+			var cs = win.getComputedStyle(n);
+			// A fixed or absolute element escapes the containers it is not positioned from.
+			if (position === 'fixed' && !holdsFixed(cs)) continue;
+			if (position === 'absolute' && cs.position === 'static' && !holdsFixed(cs)) continue;
+			if (cs.overflowX !== 'visible' && cs.display !== 'inline' && cs.display !== 'contents') {
+				right = Math.min(right, n.getBoundingClientRect().right);
+			}
+			position = cs.position;
+		}
+		return right;
+	}
+
 	function navLabel(n) {
 		var ids = (n.getAttribute('aria-labelledby') || '').trim();
 		if (ids) {
@@ -180,6 +222,9 @@
 		return (n.getAttribute('aria-label') || '').trim();
 	}
 
+	// AI reports leave out info items, which are mostly reminders and statistics. Set
+	// extra.report on one the AI needs: detail for a warning, something to test by hand, or a
+	// check that could not run.
 	function item(level, text, detail, el, extra) {
 		var it = { level: level, text: text, detail: detail || '', el: el || null, selector: el ? selectorFor(el) : '' };
 		if (extra) for (var k in extra) it[k] = extra[k];
@@ -282,13 +327,42 @@
 		return /^data:image\/svg\+xml/i.test(src) || /\.svg([?#]|$)/i.test(src);
 	}
 
+	// axe lets a skip link sit outside the landmarks, and checks that its target exists, only when
+	// no link to another page comes before it. WordPress prints the admin bar first, and axe counts
+	// its links even though the bar is excluded, so the bar waits at the end of the page while axe
+	// runs. An empty element holds its place, so axe's nth-child selectors stay right.
+	function withAdminBarLast(run) {
+		var bar = document.getElementById('wpadminbar');
+		if (!bar) return run();
+
+		var place = document.createElement(bar.tagName);
+		place.style.display = 'none';
+
+		// Moving an element drops the focus inside it.
+		function keepFocus(move) {
+			var focused = bar.contains(document.activeElement) ? document.activeElement : null;
+			move();
+			if (focused) focused.focus({ preventScroll: true });
+		}
+
+		keepFocus(function () {
+			bar.replaceWith(place);
+			document.body.appendChild(bar);
+		});
+		return Promise.resolve().then(run).finally(function () {
+			keepFocus(function () { place.replaceWith(bar); });
+		});
+	}
+
 	function checkA11y() {
 		var ready = window.axe ? Promise.resolve() : loadScript(D.axeUrl);
 		return ready.then(function () {
-			return window.axe.run(
-				{ exclude: [['#qa-kit-host'], ['#qa-kit-highlight'], ['#wpadminbar']] },
-				{ resultTypes: ['violations', 'incomplete'] }
-			);
+			return withAdminBarLast(function () {
+				return window.axe.run(
+					{ exclude: [['#qa-kit-host'], ['#qa-kit-highlight'], ['#wpadminbar']] },
+					{ resultTypes: ['violations', 'incomplete'] }
+				);
+			});
 		}).then(function (res) {
 			var items = [];
 			// SVG images are not flagged for missing alt text (see isSvgImage).
@@ -314,7 +388,7 @@
 				}
 			});
 			res.incomplete.slice(0, 15).forEach(function (v) {
-				items.push(item('info', 'Needs manual review: ' + v.help + ' (' + v.id + ')', v.nodes.length + ' element(s). ' + v.helpUrl));
+				items.push(item('info', 'Needs manual review: ' + v.help + ' (' + v.id + ')', v.nodes.length + ' element(s). ' + v.helpUrl, null, { report: true }));
 			});
 			if (!res.violations.length) items.unshift(item('pass', 'No automated accessibility violations found'));
 			items.push(item('info', 'Automated checks catch roughly a third of issues. Also test keyboard-only navigation, focus order and a screen reader.'));
@@ -370,8 +444,14 @@
 		qsa('a:not([href])').filter(visible).forEach(function (el) {
 			items.push(item('warn', '<a> without href (not focusable)', el.textContent.trim().slice(0, 60), el));
 		});
-		qsa('a[href="#"], a[href^="javascript:"]').filter(visible).forEach(function (el) {
-			items.push(item('warn', 'Link used as a button (href="' + el.getAttribute('href') + '")', el.textContent.trim().slice(0, 60), el));
+		// Usually a placeholder URL. role="button" means it acts as a button on purpose, such as a menu drop-down.
+		qsa('a[href="#"], a[href^="javascript:"]').filter(function (el) {
+			return el.getAttribute('role') !== 'button' && visible(el);
+		}).forEach(function (el, idx) {
+			var text = el.textContent.trim().slice(0, 60);
+			// The advice is the same for every link, so only the first one carries it.
+			if (idx === 0) text += (text ? '. ' : '') + 'Add the real URL, or use a <button> if it does something on this page.';
+			items.push(item('warn', 'Link goes nowhere (href="' + el.getAttribute('href') + '")', text, el));
 		});
 		var stacked = qsa('br + br').filter(function (br) {
 			// Only flag when nothing but whitespace sits between the two breaks.
@@ -509,10 +589,12 @@
 
 	function checkAcf() {
 		var items = [];
-		if (D.acf === null) return { items: [item('info', 'ACF is not active')] };
-		if (!D.acf.length) return { items: [item('info', 'No ACF field groups are assigned to this page')] };
+		if (D.acf === null) return { items: [item('info', 'ACF is not active', '', null, { report: true })] };
+		if (!D.acf.length) return { items: [item('info', 'No ACF field groups are assigned to this page', '', null, { report: true })] };
 		D.acf.forEach(function (group) {
-			items.push(item('info', 'Group: ' + group.title + ' (' + group.key + ')', group.fields.length + ' fields', null, { group: true }));
+			// The report needs the group to place its empty fields.
+			var hasEmpty = group.fields.some(function (f) { return f.empty; });
+			items.push(item('info', 'Group: ' + group.title + ' (' + group.key + ')', group.fields.length + ' fields', null, { group: true, report: hasEmpty }));
 			group.fields.forEach(function (f) {
 				var label = f.label + ' (' + f.name + ', ' + f.type + ')';
 				if (f.empty && f.required) items.push(item('error', 'Required but empty: ' + label, '', null, { indent: 1 }));
@@ -657,27 +739,26 @@
 			items.push(item('error', 'Failed request (HTTP ' + r.responseStatus + '): ' + r.name.split('/').pop().split('?')[0], r.name));
 		});
 		if (!items.length) items.push(item('pass', WP ? 'No PHP notices, JS errors or failed requests captured' : 'No JS errors or failed requests captured'));
-		if (!WP) items.push(item('info', 'JS errors thrown before QA Kit opened are not captured. Reload with the browser console open to see them.'));
+		if (!WP) items.push(item('info', 'JS errors thrown before QA Kit opened are not captured. Reload with the browser console open to see them.', '', null, { report: true }));
 		return { items: items };
 	}
 
-	function loadFrame(width, container) {
+	// Resolves once the frame has loaded and its scripts have had a moment to run, or after 20 seconds.
+	function frameReady(f) {
 		return new Promise(function (resolve) {
-			var f = document.createElement('iframe');
-			f.style.cssText = 'position:absolute;left:-20000px;top:0;width:' + width + 'px;height:900px;border:0;';
-			f.setAttribute('aria-hidden', 'true');
-			var done = false;
-			var timer = setTimeout(function () { finish(); }, 20000);
-			function finish() {
-				if (done) return;
-				done = true;
-				clearTimeout(timer);
-				resolve(f);
-			}
-			f.onload = function () { setTimeout(finish, 600); };
-			f.src = frameUrl();
-			container.appendChild(f);
+			setTimeout(resolve, 20000);
+			f.addEventListener('load', function () { setTimeout(resolve, 600); }, { once: true });
 		});
+	}
+
+	function loadFrame(width, container) {
+		var f = document.createElement('iframe');
+		f.style.cssText = 'position:absolute;left:-20000px;top:0;width:' + width + 'px;height:900px;border:0;';
+		f.setAttribute('aria-hidden', 'true');
+		var ready = frameReady(f);
+		f.src = frameUrl();
+		container.appendChild(f);
+		return ready.then(function () { return f; });
 	}
 
 	function inspectFrame(f, width) {
@@ -685,19 +766,24 @@
 		var doc;
 		try { doc = f.contentDocument; } catch (e) { doc = null; }
 		if (!doc || !doc.body) {
-			return [item('info', width + 'px: could not load the page in a frame (X-Frame-Options?)')];
+			return [item('info', width + 'px: could not load the page in a frame (X-Frame-Options?)', '', null, { report: true })];
+		}
+		// Lets a row outline its elements in the preview, by path because this frame is removed.
+		function show(kind, els) {
+			return els.length ? { width: width, kind: kind, paths: els.map(pathTo) } : null;
 		}
 		var sw = doc.documentElement.scrollWidth;
 		if (sw > width + 1) {
-			items.push(item('error', width + 'px: horizontal scroll, page is ' + sw + 'px wide'));
 			var offenders = Array.prototype.filter.call(doc.body.querySelectorAll('*'), function (el) {
 				var r = el.getBoundingClientRect();
-				if (r.width === 0 || r.right <= width + 1) return false;
+				if (r.width === 0 || r.right <= width + 1 || reachRight(el, f.contentWindow) <= width + 1) return false;
 				var p = el.parentElement;
-				return !p || p.getBoundingClientRect().right <= width + 1;
-			}).slice(0, 5);
-			offenders.forEach(function (el) {
-				items.push(item('error', width + 'px: element overflows the viewport', selectorFor(el) + ' (right edge ' + Math.round(el.getBoundingClientRect().right) + 'px)', null, { selector: selectorFor(el), indent: 1 }));
+				return !p || reachRight(p, f.contentWindow) <= width + 1;
+			});
+			items.push(item('error', width + 'px: horizontal scroll, page is ' + sw + 'px wide',
+				offenders.length ? '' : 'No element is wide enough to cause it. Check for long words or URLs that do not wrap, and ::before and ::after elements.', null, { show: show('overflow', offenders) }));
+			offenders.slice(0, 5).forEach(function (el) {
+				items.push(item('error', width + 'px: element overflows the viewport', selectorFor(el) + ' (right edge ' + Math.round(el.getBoundingClientRect().right) + 'px)', null, { selector: selectorFor(el), indent: 1, show: show('overflow', [el]) }));
 			});
 		} else {
 			items.push(item('pass', width + 'px: no horizontal scroll'));
@@ -706,7 +792,7 @@
 			var small = Array.prototype.filter.call(doc.body.querySelectorAll('p, li, a, span, td, label, small, button'), function (el) {
 				return el.childNodes.length && el.textContent.trim() && parseFloat(f.contentWindow.getComputedStyle(el).fontSize) < 12 && el.getBoundingClientRect().width > 0;
 			});
-			if (small.length) items.push(item('warn', width + 'px: ' + small.length + ' text elements under 12px', selectorFor(small[0])));
+			if (small.length) items.push(item('warn', width + 'px: ' + small.length + ' text elements under 12px', selectorFor(small[0]), null, { show: show('text', small) }));
 			var tiny = Array.prototype.filter.call(doc.body.querySelectorAll('a, button, input, select'), function (el) {
 				var r = el.getBoundingClientRect();
 				if (!(r.width > 0 && r.height > 0 && (r.width < 24 || r.height < 24))) return false;
@@ -715,12 +801,12 @@
 				return !visuallyHidden(el, r, f.contentWindow);
 			});
 			if (tiny.length) {
-				items.push(item('warn', width + 'px: ' + tiny.length + ' tap targets smaller than 24x24px'));
+				items.push(item('warn', width + 'px: ' + tiny.length + ' tap targets smaller than 24x24px', '', null, { show: show('tap', tiny) }));
 				tiny.slice(0, 10).forEach(function (el) {
 					var r = el.getBoundingClientRect();
-					items.push(item('info', width + 'px: small tap target', Math.round(r.width) + 'x' + Math.round(r.height) + 'px', null, { selector: selectorFor(el), indent: 1 }));
+					items.push(item('info', width + 'px: small tap target', Math.round(r.width) + 'x' + Math.round(r.height) + 'px', null, { selector: selectorFor(el), indent: 1, report: true, show: show('tap', [el]) }));
 				});
-				if (tiny.length > 10) items.push(item('info', width + 'px: ' + (tiny.length - 10) + ' more small tap targets', '', null, { indent: 1 }));
+				if (tiny.length > 10) items.push(item('info', width + 'px: ' + (tiny.length - 10) + ' more small tap targets', '', null, { indent: 1, report: true, show: show('tap', tiny.slice(10)) }));
 			}
 		}
 		return items;
@@ -736,7 +822,9 @@
 		})).then(function (groups) {
 			holder.remove();
 			var items = [].concat.apply([], groups);
-			items.push(item('info', 'Automated checks only catch overflow and sizing. Open the preview to eyeball each breakpoint.'));
+			var canShow = items.some(function (it) { return it.show; });
+			items.push(item('info', 'Automated checks only catch overflow and sizing. Open the preview to eyeball each breakpoint.' +
+				(canShow ? ' Click a finding above to see it outlined.' : '')));
 			return { items: items };
 		});
 	}
@@ -796,6 +884,7 @@
 		var handle = root.querySelector('.resize');
 		handle.setAttribute('aria-valuenow', w);
 		handle.setAttribute('aria-valuemax', max);
+		dockPreview();
 		return w;
 	}
 
@@ -910,6 +999,8 @@
 
 	function show(id) {
 		activeTab = id;
+		// A finding's preview can be open beside the panel, over the page the other tabs point at.
+		if (id !== 'breakpoints') closePreview();
 		if (id !== 'summary' && !results[id]) {
 			runCheck(id);
 		}
@@ -973,13 +1064,13 @@
 	function renderItems(items) {
 		state.items = items;
 		return '<ul class="items">' + items.map(function (it, i) {
-			var clickable = it.el ? ' clickable' : '';
+			var clickable = it.el || it.show ? ' clickable' : '';
 			var style = it.indent ? ' style="padding-left:' + (10 + it.indent * 14) + 'px"' : '';
 			return '<li class="item ' + it.level + clickable + (it.group ? ' group' : '') + '" data-i="' + i + '"' + style + '>' +
 				'<span class="lvl">' + (it.level === 'warn' ? 'warning' : it.level) + '</span>' +
-				// A finding with an element on the page is a button, so it can be shown from the keyboard too.
-				'<div>' + (it.el
-					? '<button type="button" class="t locate" title="Show on the page">' + esc(it.text) + '</button>'
+				// A finding that can be shown is a button, so it works from the keyboard too.
+				'<div>' + (clickable
+					? '<button type="button" class="t locate" title="' + (it.show ? 'Show in a preview' : 'Show on the page') + '">' + esc(it.text) + '</button>'
 					: '<div class="t">' + esc(it.text) + '</div>') +
 				(it.detail ? '<div class="d">' + esc(it.detail) + '</div>' : '') +
 				(it.selector ? '<code>' + esc(it.selector) + '</code>' : '') +
@@ -1009,7 +1100,7 @@
 			});
 			html += '</tbody></table>';
 		}
-		if (WP) html += '<h3>Theme files rendered</h3><ul class="files">' + D.page.files.map(function (f) { return '<li><code>' + esc(f) + '</code></li>'; }).join('') + '</ul>';
+		if (D.page.files.length) html += '<h3>Theme files rendered</h3><ul class="files">' + D.page.files.map(function (f) { return '<li><code>' + esc(f) + '</code></li>'; }).join('') + '</ul>';
 		body.innerHTML = html;
 	}
 
@@ -1019,7 +1110,7 @@
 		var rerun = t.closest('[data-rerun]');
 		if (rerun) return runCheck(rerun.getAttribute('data-rerun'));
 		if (t.closest('.outline-toggle')) return toggleOutline();
-		if (t.closest('.preview-open')) return openPreview();
+		if (t.closest('.preview-open')) return openPreview(D.breakpoints, 0.5, 1000);
 		var copyBtn = t.closest('.copy-tab');
 		if (copyBtn) return copyReport([activeTab], copyBtn, 'Copy for AI');
 		var row = t.closest('tr[data-tab]');
@@ -1027,7 +1118,8 @@
 		var li = t.closest('.item.clickable');
 		if (li) {
 			var it = state.items[parseInt(li.getAttribute('data-i'), 10)];
-			if (it && it.el) highlight(it.el);
+			if (it && it.show) showInPreview(it.show);
+			else if (it && it.el) highlight(it.el);
 		}
 	}
 
@@ -1065,37 +1157,196 @@
 		if (btn) btn.textContent = outlineOn ? 'Hide heading labels' : 'Label headings on page';
 	}
 
-	function openPreview() {
+	var ZOOMS = [0.35, 0.5, 0.75, 1];
+
+	// widths: the breakpoints to show. scale: the zoom to start at, from ZOOMS.
+	// height: the height of each frame in px, before zoom.
+	function openPreview(widths, scale, height) {
 		closePreview();
 		var wrap = document.createElement('div');
 		wrap.className = 'preview';
-		var scale = 0.5;
 		wrap.innerHTML = '<div class="preview-bar"><strong>Breakpoints</strong>' +
-			'<label>Zoom <select class="zoom"><option value="0.35">35%</option><option value="0.5" selected>50%</option><option value="0.75">75%</option><option value="1">100%</option></select></label>' +
+			'<label>Zoom <select class="zoom">' + ZOOMS.map(function (z) { return '<option value="' + z + '">' + z * 100 + '%</option>'; }).join('') + '</select></label>' +
 			'<button type="button" class="preview-close">Close</button></div><div class="frames"></div>';
 		var frames = wrap.querySelector('.frames');
-		D.breakpoints.forEach(function (w) {
+		widths.forEach(function (w) {
 			var fig = document.createElement('figure');
-			fig.innerHTML = '<figcaption>' + w + 'px</figcaption><div class="fwrap"><iframe title="' + w + 'px preview" src="' + esc(frameUrl()) + '" width="' + w + '" height="1000"></iframe></div>';
+			fig.innerHTML = '<figcaption>' + w + 'px</figcaption><div class="fwrap"><iframe title="' + w + 'px preview" src="' + esc(frameUrl()) + '" width="' + w + '" height="' + height + '"></iframe></div>';
 			frames.appendChild(fig);
 		});
 		function applyScale() {
 			Array.prototype.forEach.call(frames.querySelectorAll('.fwrap'), function (fw, i) {
-				var w = D.breakpoints[i];
+				var w = widths[i];
 				fw.style.width = (w * scale) + 'px';
-				fw.style.height = (1000 * scale) + 'px';
+				fw.style.height = (height * scale) + 'px';
 				fw.firstChild.style.transform = 'scale(' + scale + ')';
 			});
 		}
 		applyScale();
+		wrap.querySelector('.zoom').value = String(scale);
 		wrap.querySelector('.zoom').addEventListener('change', function (e) { scale = parseFloat(e.target.value); applyScale(); });
 		wrap.querySelector('.preview-close').addEventListener('click', closePreview);
 		root.appendChild(wrap);
+		return wrap;
 	}
 
 	function closePreview() {
 		var p = root && root.querySelector('.preview');
 		if (p) p.remove();
+		spot = null;
+	}
+
+	// The preview opened from a finding: its elements, its one frame and what is outlined in it.
+	var spot = null;
+
+	// What each kind of finding calls its elements, and the measurement to give for one of them.
+	var KINDS = {
+		tap: {
+			label: 'small tap targets',
+			measure: function (el, r) { return Math.round(r.width) + 'x' + Math.round(r.height) + 'px'; }
+		},
+		text: {
+			label: 'text elements under 12px',
+			measure: function (el, r, win) { return Math.round(parseFloat(win.getComputedStyle(el).fontSize) * 10) / 10 + 'px text'; }
+		},
+		overflow: {
+			label: 'elements past the right edge of the screen',
+			measure: function (el, r, win) { return Math.round(r.width) + 'px wide, right edge at ' + Math.round(r.right + win.scrollX) + 'px'; }
+		}
+	};
+
+	// Outlines a finding's elements in a live preview at the width they were found at. They can
+	// look different on the page itself, or not be there at all (a mobile menu button).
+	// show: { width, kind, paths }, with a kind from KINDS and paths from pathTo().
+	function showInPreview(show) {
+		var reuse = spot && spot.width === show.width && (!spot.ready || frameHref(spot.frame) === spot.href);
+		if (!reuse) {
+			// Short enough to fit under the bars, so only the page in the frame scrolls.
+			var scale = fitZoom(show.width);
+			var wrap = openPreview([show.width], scale, Math.round(Math.max(400, innerHeight - 160) / scale));
+			wrap.querySelector('.preview-bar').insertAdjacentHTML('afterend', '<p class="preview-note" role="status">Loading&hellip;</p>');
+			var s = spot = { width: show.width, scale: scale, wrap: wrap, frame: wrap.querySelector('iframe'), ready: false, href: '', marked: [] };
+			dockPreview();
+			frameReady(s.frame).then(function () {
+				if (spot !== s) return; // Closed, or another preview opened.
+				s.ready = true;
+				s.href = frameHref(s.frame);
+				outlineShown();
+			});
+		}
+		spot.show = show;
+		if (spot.ready) outlineShown();
+	}
+
+	// Following a link in the preview leaves the page the paths are for. Reading the address
+	// throws when the link went to another site.
+	function frameHref(f) {
+		try { return f.contentWindow.location.href.split('#')[0]; } catch (e) { return ''; }
+	}
+
+	// Space for a frame in the window, less its padding and a scrollbar.
+	function previewRoom(besidePanel) {
+		return document.documentElement.clientWidth - (besidePanel ? panel.offsetWidth : 0) - 50;
+	}
+
+	// The largest zoom that fits beside the panel without shrinking the frame below the size of a
+	// phone, or else the largest that fits in the window.
+	function fitZoom(width) {
+		var beside = ZOOMS.filter(function (z) { return width * z <= previewRoom(true) && (z === 1 || width * z >= 375); });
+		var over = ZOOMS.filter(function (z) { return width * z <= previewRoom(false); });
+		return beside.pop() || over.pop() || ZOOMS[0];
+	}
+
+	// Keeps a finding's preview beside the panel when there is room, so the next finding can be
+	// picked from the list. Otherwise it covers the panel.
+	function dockPreview() {
+		if (!spot) return;
+		var fits = spot.width * spot.scale <= previewRoom(true);
+		spot.wrap.style.right = fits ? panel.offsetWidth + 'px' : '0';
+	}
+
+	function outlineShown() {
+		var s = spot;
+		var show = s.show;
+		var win = s.frame.contentWindow;
+		var doc = null;
+		try { doc = win.document; } catch (e) { /* ignore */ }
+
+		s.marked.forEach(function (el) {
+			['outline', 'outline-offset', 'box-shadow'].forEach(function (p) { el.style.removeProperty(p); });
+		});
+		var els = s.marked = doc ? show.paths.map(function (p) { return doc.querySelector(p); }).filter(Boolean) : [];
+		var note = s.wrap.querySelector('.preview-note');
+		if (!els.length) {
+			note.textContent = 'Not found in the preview. The page may have changed, so re-run the check.';
+			return;
+		}
+
+		// Set on the elements, not drawn over them, so the outlines follow when a menu opens.
+		// The white ring beside the red one keeps it visible on any background. An element that
+		// overflows is outlined on the inside, because its outer edges can all be off screen.
+		var px = 1 / s.scale; // One pixel after zoom.
+		var overflow = show.kind === 'overflow';
+		els.forEach(function (el) {
+			el.style.setProperty('outline', 3 * px + 'px solid #e11d48', 'important');
+			el.style.setProperty('outline-offset', (overflow ? -3 : 2) * px + 'px', 'important');
+			el.style.setProperty('box-shadow', '0 0 0 ' + 2 * px + 'px #fff', 'important');
+		});
+
+		function scrollToEl(el) {
+			// From the top, because nothing scrolls to an element in a fixed header, and many
+			// headers hide on the way down.
+			win.scrollTo({ top: 0, behavior: 'instant' });
+			el.scrollIntoView({ behavior: 'instant', block: el.getBoundingClientRect().height > win.innerHeight ? 'start' : 'center' });
+			// That can also pull an off-canvas menu into view sideways, which visitors cannot do.
+			win.scrollTo({ left: 0, behavior: 'instant' });
+			if (!overflow) return;
+			// On a page that does scroll sideways, go to an element that starts past the right edge.
+			var r = el.getBoundingClientRect();
+			var edge = doc.documentElement.clientWidth;
+			if (r.left > edge - 24) win.scrollTo({ left: Math.min(r.left, r.right - edge), behavior: 'instant' });
+		}
+
+		// Whether an element that was scrolled to can be seen: not hidden, clipped, off screen or
+		// under something else. Looks at the middle of the part that is on screen.
+		function canSee(el) {
+			// Text that wraps has a box for each line, and the space around them is not the element.
+			var r = Array.prototype.filter.call(el.getClientRects(), function (b) { return b.width && b.height; })[0];
+			if (!r) return false;
+			var hit = doc.elementFromPoint(
+				(Math.max(r.left, 0) + Math.min(r.right, doc.documentElement.clientWidth)) / 2,
+				(Math.max(r.top, 0) + Math.min(r.bottom, win.innerHeight)) / 2
+			);
+			return !!hit && el.contains(hit);
+		}
+		scrollToEl(els[0]);
+
+		// A moment later, so a header that was hidden has slid back in.
+		setTimeout(function () {
+			if (spot !== s || s.show !== show) return; // Closed, or another finding picked.
+			var seen = els.filter(function (el) {
+				scrollToEl(el);
+				return canSee(el);
+			});
+			var hidden = els.length - seen.length;
+			scrollToEl(seen[0] || els[0]);
+
+			var kind = KINDS[show.kind];
+			var why = '';
+			if (hidden) {
+				why = (els.length > 1 ? ' ' + hidden + ' of these' : ' It') + ' can\'t be seen right now. ' + (overflow
+					? 'Invisible or covered elements can still make the page scroll.'
+					: 'To see anything in a menu or submenu, open the menu here.');
+			}
+			if (els.length === 1) {
+				// What overflows is often a whole section, so its text says little.
+				var name = overflow ? '' : (els[0].textContent.trim() || els[0].getAttribute('aria-label') || '').replace(/\s+/g, ' ').slice(0, 60);
+				note.textContent = selectorFor(els[0]).split(' > ').pop() + (name ? ' "' + name + '"' : '') + ', ' +
+					kind.measure(els[0], els[0].getBoundingClientRect(), win) + '.' + why;
+			} else {
+				note.textContent = els.length + ' ' + kind.label + ' outlined.' + why;
+			}
+		}, 500);
 	}
 
 	/* ------------------------------------------------------------------ */
@@ -1105,6 +1356,7 @@
 	// ids: the checks to include. One id gives a report scoped to that tab.
 	function buildReport(ids) {
 		var scoped = ids.length === 1 ? CHECKS[ids[0]].label : '';
+		var files = D.page.files; // Empty in web mode, and can be for a block theme.
 		var lines = [];
 		lines.push('# QA Kit report' + (scoped ? ': ' + scoped : ''));
 		lines.push('');
@@ -1118,10 +1370,10 @@
 			lines.push('- Built with: ' + (platform() || 'unknown'));
 		}
 		lines.push('- Viewport when tested: ' + innerWidth + 'x' + innerHeight + ' @' + (devicePixelRatio || 1) + 'x');
-		if (WP) {
+		if (files.length) {
 			lines.push('');
 			lines.push('## Theme files that rendered this page');
-			D.page.files.forEach(function (f) { lines.push('- `' + f + '`'); });
+			files.forEach(function (f) { lines.push('- `' + f + '`'); });
 		}
 
 		ids.forEach(function (id) {
@@ -1134,6 +1386,7 @@
 			r.items.forEach(function (it) {
 				if (it.outline) return;
 				if (it.level === 'pass' && id !== 'seo') { passes++; return; }
+				if (it.level === 'info' && !it.report) return;
 				var line = '- [' + it.level + '] ' + it.text;
 				if (it.detail) line += ' | ' + it.detail;
 				if (it.selector) line += ' | `' + it.selector + '`';
@@ -1154,10 +1407,13 @@
 		lines.push('');
 		if (WP) {
 			lines.push(scoped
-				? 'You are reviewing the ' + scoped + ' findings from an automated QA run on the WordPress page above. Other checks are not included. The theme files that rendered the page are listed.'
-				: 'You are reviewing automated QA findings for the WordPress page above. The theme files that rendered it are listed.');
+				? 'You are reviewing the ' + scoped + ' findings from an automated QA run on the WordPress page above. Other checks are not included.'
+				: 'You are reviewing automated QA findings for the WordPress page above.');
 			lines.push('');
-			lines.push('1. For each error and warning, find the likely cause in those files (or name the plugin responsible) and give a specific fix: the file and code change, or the admin screen and setting to change.');
+			lines.push('1. For each error and warning, find the likely cause. ' + (files.length
+				? 'Start with the theme files listed above, then check the rest of the theme (functions.php and its includes, CSS, JavaScript) and the active plugins.'
+				: 'Check the theme (templates, functions.php and its includes, CSS, JavaScript) and the active plugins.') +
+				' Give a specific fix: the file and code change, or the admin screen and setting to change.');
 			lines.push('2. Mark anything that is expected on a ' + D.env + ' site, or is a false positive, and say why. These need no action.');
 		} else {
 			lines.push(scoped
@@ -1173,7 +1429,7 @@
 			: '   - **I can fix:** the fixes you can make yourself, if you do have the site\'s code or access to the platform that built it, one line each.');
 		lines.push('   - **For you to do:** a checklist of everything else, one action per line, saying where to make it' +
 			(WP ? ' (often content, media or plugin settings in the WordPress admin)' : '') +
-			'. End it with anything these automated checks cannot catch that is worth testing by hand on this page.');
+			'. End it with any items marked "Needs manual review" and anything else these automated checks cannot catch that is worth testing by hand on this page.');
 		lines.push('4. Finish by offering to make the fixes in your list, so the developer can reply "yes" to all of them or name the ones they want. Do not edit any files before they answer. If you cannot make any of the fixes, leave out that list and the offer.');
 		return lines.join('\n');
 	}

@@ -1,7 +1,7 @@
 === QA Kit ===
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 0.2.3
+Stable tag: 0.2.4
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,6 +12,15 @@ Developer QA tools for local and staging sites: front-end checks, ACF inspector,
 QA Kit adds developer QA tools to local and staging sites and stays inert on production. See https://github.com/TrueMarket/qa-kit for details.
 
 == Changelog ==
+
+= 0.2.4 =
+* Made the Breakpoints findings clickable. Clicking one opens a live preview at the width where the problem was found, with its elements outlined and a note when some cannot be seen, such as links in a closed menu. The preview sits beside the panel when there is room.
+* Changed the AI reports to leave out info items that need no action, keeping the ones the AI needs, such as items marked "Needs manual review". The AI now adds those to the developer's checklist of things to test by hand.
+* Changed the list of theme files that rendered the page to leave out functions.php and the files it loads, and changed the AI reports to say to check those, the CSS, the JavaScript and the active plugins too.
+* Changed the warning for links to "#" or "javascript:" to say the link goes nowhere and how to fix it. Links with role="button" are no longer flagged.
+* Clarified on Tools > QA Kit how the prompts for AI agents differ from Copy for AI in the panel.
+* Fixed the Accessibility check reporting skip link problems caused by the WordPress admin bar.
+* Fixed the Breakpoints check blaming elements that a slider or other container cuts off for horizontal scroll. When no element is wide enough to cause the scroll, it now suggests what else to check.
 
 = 0.2.3 =
 * Split Tools > QA Kit into tabs, turned the prompt library into a table with Copy command and View buttons, and made Copy full report for AI wait for checks that are already running instead of starting them again.
